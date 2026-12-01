@@ -25,6 +25,7 @@ Design and implement for performance, reliability and robustness. Apply the foll
 - Keep responsibilities recognizable. Browser controls initiate a save, the background manages the job, the content script reads the tab, and SingleFile prepares the archive. Keep ChatGPT-specific selectors and traversal together. Prefer existing components and explicit names that a maintainer can trace from Firefox into the source.
 - Test new features and existing behavior exhaustively. For a capture change, reopen the downloaded HTML in Firefox and compare it with the original conversation, including messages that disappeared from the live document. Exercise full and partial saves, controls, side-by-side installation and relevant ordinary SingleFile commands. Record which build and browser each result covers.
 - Maintain extensive, detailed, well-structured documentation that people can navigate and read. Write the fork's `README.md` for general Firefox users. Explain its scope, installation, updating and use, then end it with **Nerd Section**, containing technical details. Put reproducible build instructions in the build guide and implementation rationale and verification here. Explain an unresolved limitation at the point where it affects the reader.
+- Give regular users one **Download for Firefox** link and one procedure for the task at hand. Installation and updates use the same ready-to-load ZIP. Keep checkout instructions and the corresponding source link in the **Nerd Section**. When publishing an updated package, refresh the pair of keyless ZIPs on `main` under the same filenames. [Build guide](README-BUILD.md#refresh-the-public-downloads).
 - Use the existing JavaScript conventions, including ES modules, tabs, double quotes and semicolons. Change source in `src/` and regenerate affected checked-in bundles with the production Rollup configuration. Keep third-party licenses and attributions with redistributed software.
 
 ## Capture architecture
@@ -60,7 +61,8 @@ The archive uses static HTML and a local stylesheet. `chatgpt-appearance.js` sam
 | 2026-12-01 | Apply the revised working rules to a reported capture abort. Keep collecting when a visible message stays empty, busy or hard to identify. | Version `1.43.0.2` keeps usable material, reports noncritical problems during collection and compiles warnings at the end. Include warnings in the saved document so a partial file remains identifiable offline. |
 | 2026-12-01 | Readers should see why the tab scrolls upward or appears to sit still at the top. They also need to pause, resume or cancel collection. | Show the active collection phase and controls in the conversation tab. Distinguish travel to the start, waiting for older history, collecting messages and preparing the archive. Keep the controls out of the saved conversation. |
 | 2026-12-01 | Preserve the appearance of the conversation as it was open in Firefox. | Capture the live chat's formatting and message layout while each turn is mounted. Exclude the app's sidebar, composer, message actions and navigation. Verify the saved file's visual appearance alongside content and ordering. |
-| 2026-12-01 | An updated fork should replace its previous version, leaving upstream SingleFile independently available. | Retain the fork's Gecko ID. Add **Update in Firefox** after **Install in Firefox** in `README.md`, with instructions for a ready-to-load ZIP, a newly extracted folder, and reloading an existing source folder. |
+| 2026-12-01 | An updated fork should replace its previous version, leaving upstream SingleFile independently available. | Kept the fork’s Gecko ID and added **Update in Firefox** after **Install in Firefox**. The first update guide described all three tested loading methods. |
+| 2026-12-02 | Alfredo asked for one clear update procedure for regular Firefox users. | Both reader-facing sections now point directly to the installable ZIP in `downloads/`. Checkout and version-check instructions moved to the **Nerd Section**. This distribution and documentation change keeps extension version `1.43.0.2`. |
 
 For changes predating the fork, the upstream commit above and its ancestors contain the original file-level history.
 
@@ -75,6 +77,12 @@ For changes predating the fork, the upstream commit above and its ancestors cont
 | `python3 test/firefox-chatgpt-appearance.py ./singlefile-extension-firefox.zip` | Compares the live conversation with the reopened offline archive in Firefox using the same browser and window size. |
 
 On the downloaded HTML, check the first and last messages, a message from the middle, order, repeated wording from distinct messages, and the rendering of rich content. Check that the open conversation returns to its reading position after the capture.
+
+### Firefox download verification, December 2, 2026
+
+Both reader-facing links point to the same installable ZIP. In a fresh Firefox 160.0 profile, the packaged extension saved all 24 test messages in order while at most six were present on the page. Updating from the 1.43.0.1 ZIP and from an extracted 1.43.0.1 copy each preserved the fork’s settings profile. In both tests the original SingleFile stayed active with its own settings.
+
+Both public packages passed their ZIP integrity checks. Only the three updated documentation files differed from the previously tested 1.43.0.2 packages. All 185 manifest, locale, source and compiled runtime files in the installable ZIP matched byte for byte.
 
 ### Corrections verification for version 1.43.0.2
 
@@ -106,7 +114,7 @@ On the downloaded HTML, check the first and last messages, a message from the mi
 
 ## Repository file map
 
-Paths are relative to the repository root. Each table lists tracked files by purpose. Grouped entries name every member and explain what distinguishes them. The map covers both editable sources and compiled runtime files because Firefox loads both. Downloadable ZIPs, installed dependencies and build staging are local products.
+Paths are relative to the repository root. Each table lists tracked files by purpose. Grouped entries name every member and explain what distinguishes them. The map covers editable sources, compiled runtime files and the two public downloads. The build writes its working ZIPs at the repository root.
 
 ### Project, build and GitHub files
 
@@ -115,7 +123,9 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `AGENTS.md` | Entry point that directs each repository modification to this guide. |
 | `BETTER_AGENTS.md` | Working directives, architecture, decisions, verification and file inventory. |
 | `README.md` | General Firefox users' guide to installing and updating the fork and saving and reading conversations. The final **Nerd Section** explains technical details. |
-| `README-BUILD.md` | Build prerequisites, locked dependencies and instructions for making the Firefox and source archives. |
+| `README-BUILD.md` | Build prerequisites, locked dependencies, package creation and publication of the two stable download files. |
+| `downloads/Llaquetian-Get-Single-File-Firefox.zip` | Ready-to-load keyless Firefox package served by the README’s **Download for Firefox** link. |
+| `downloads/Llaquetian-Get-Single-File-Source.zip` | Corresponding source, including the pinned capture engine, tests, build inputs and notices. Linked from the **Nerd Section**. |
 | `REVIEW.md` | Upstream review checklist for changes to source, generated output, browser APIs, options and labels. |
 | `LICENSE` | GNU Affero General Public License, version 3. Source headers specify version 3 or later and state any file-specific additional permission. |
 | `THIRD_PARTY_NOTICES.txt` | Attribution and license notices for bundled dependencies, including MIT and BSD-3-Clause components from the pinned capture engine, the icon artwork and Mozilla Readability. |

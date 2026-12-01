@@ -8,26 +8,17 @@ Alfredo Llaquet-Alsina's Firefox extension is a fork of Gildas Lormeau's SingleF
 
 ## Install in Firefox
 
-1. **Download the extension.** If you have the packaged downloads, choose the ZIP labeled **Firefox** and leave it intact. The ZIP labeled **Source** is for building the extension. You can also download and extract the [project ZIP from GitHub](https://github.com/AlfredoLlaquet/Llaquetian-Get-Single-File/archive/refs/heads/main.zip). Keep the extracted folder containing `manifest.json` somewhere you can find again.
-2. **Open Firefox's add-on loader.** Enter `about:debugging#/runtime/this-firefox` in the address bar.
-3. **Click “Load Temporary Add-on.”** For the extracted project, select `manifest.json` inside the folder. For the ready-to-load Firefox package, select the ZIP itself.
-4. **Find the button.** Open Firefox's **Extensions** menu and look for **Llaquetian Get Single File**. To keep it on the toolbar, open the menu next to its name and choose **Pin to Toolbar**. If you also use SingleFile, hovering over the fork's button shows **Save page with Llaquetian Get Single File** in English.
+1. [Download for Firefox][firefox-download] and keep the ZIP file in your Downloads folder.
+2. In Firefox, enter `about:debugging#/runtime/this-firefox` in the address bar.
+3. Click **Load Temporary Add-on** and select the ZIP you downloaded.
 
-This is a temporary installation. After restarting Firefox, repeat steps 2 and 3. Your saved HTML files stay on your computer. You can install the fork and the original SingleFile in either order. Each has its own settings, and the original keeps its keyboard shortcuts.
+You’ll find **Llaquetian Get Single File** in Firefox’s **Extensions** menu. It can run alongside the original SingleFile. After restarting Firefox, repeat steps 2 and 3 with the same ZIP.
 
 ## Update in Firefox
 
-1. **Download the new version.** Use the [latest project ZIP](https://github.com/AlfredoLlaquet/Llaquetian-Get-Single-File/archive/refs/heads/main.zip) or a new copy of the ready-to-load Firefox package. Finish any save in progress.
-2. **Open** `about:debugging#/runtime/this-firefox` **and load the new files.** Use the row below that matches your download.
+[Download for Firefox][firefox-download] to get the latest ZIP. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select the new ZIP. Refresh any open ChatGPT conversation before saving it.
 
-   | What you downloaded | What to do in Firefox |
-   | --- | --- |
-   | The ready-to-load Firefox ZIP | Click **Load Temporary Add-on** and select the **new** ZIP. |
-   | The project ZIP, extracted to a **new folder** | Click **Load Temporary Add-on** and select the `manifest.json` in that new folder. |
-   | The project ZIP, extracted over the **same folder** you originally loaded | Replace the old files with the new files in that folder, then click **Reload** on the **Llaquetian Get Single File** entry. If the entry is gone because Firefox restarted, use **Load Temporary Add-on** and select that folder's `manifest.json`. |
-
-3. **Check the version.** Open `about:addons`, choose **Extensions**, then **Llaquetian Get Single File**. Its details should show **1.43.0.2** for this update. The new version updates the existing fork and keeps its settings. The original **SingleFile** has its own entry.
-4. **Refresh any ChatGPT tab you had open** before starting your next save. After a Firefox restart, temporarily load the updated ZIP or folder again. [Mozilla's guide to temporary installation and reloading](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/).
+[firefox-download]: https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Firefox.zip
 
 ## Save a conversation
 
@@ -95,6 +86,14 @@ The default destination is a local download. Existing SingleFile profiles can se
 Fork version **1.43.0.2** updates the first fork build, **1.43.0.1**. Both derive from SingleFile **1.43.0** at revision **3b7679f** with the locked **single-file-core 1.21.0**. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The current npm package version is `1.43.0-llaquetian.2`. Firefox loads the checked-in runtime from `lib/`. An ordinary installation from this repository needs no compiler, Node.js, or terminal.
 
 This distribution is unsigned. A persistent installation in standard Firefox requires a Mozilla-signed build of this fork. [Mozilla's installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/).
+
+#### Loading an extracted checkout
+
+The GitHub project ZIP includes the built extension inside a top-level folder. After extracting it, use **Load Temporary Add-on** in `about:debugging#/runtime/this-firefox` and select that folder’s `manifest.json`. When updating the same folder in place, click **Reload** on the extension’s entry. When switching to a new folder, select its `manifest.json` with **Load Temporary Add-on**. Refresh open ChatGPT tabs after updating. To check the installed version, open **Extensions** in `about:addons` and select **Llaquetian Get Single File**.
+
+#### Building from source
+
+The corresponding source ZIP includes the capture engine, build scripts, dependency lockfile, tests, and license notices. [Download the corresponding source](https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Source.zip).
 
 For a development build, use Node.js 26 with npm, Bash, and the `zip` command. Run the following in the repository root.
 

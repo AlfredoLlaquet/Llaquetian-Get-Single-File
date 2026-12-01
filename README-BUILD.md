@@ -24,3 +24,14 @@ The script installs the dependencies pinned in `package-lock.json`, rebuilds `li
 After editing `src/`, run the build again. If Firefox loaded the checkout's `manifest.json`, click **Reload** on the fork in `about:debugging`. If it loaded a ZIP, use **Load Temporary Add-on** and select the newly built Firefox ZIP. Refresh any open test conversation to pick up the new content scripts. [Update in Firefox](README.md#update-in-firefox).
 
 The `--keyless` build keeps SingleFile’s public Woleet placeholder in both archives. The inherited publishing workflow runs the same script without arguments. In that mode, a supplied `WOLEET_API_KEY` or `.woleet-key` is injected only into the packaged extension.
+
+## Refresh the public downloads
+
+The README links directly to the installable ZIP on this fork’s `main` branch. Its filename stays the same across versions. When updating the published extension, run the keyless build above, test the Firefox ZIP, then copy both outputs from that build into the checkout’s `downloads/` folder.
+
+```sh
+cp singlefile-extension-firefox.zip downloads/Llaquetian-Get-Single-File-Firefox.zip
+cp singlefile-extension-source.zip downloads/Llaquetian-Get-Single-File-Source.zip
+```
+
+Commit the pair with the source, runtime and documentation they contain. After pushing, follow **Download for Firefox** in the published README and load the downloaded ZIP in Firefox.
