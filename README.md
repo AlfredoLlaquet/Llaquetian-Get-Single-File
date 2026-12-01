@@ -1,5 +1,7 @@
 # Llaquetian Get Single File
 
+Created and directed by **Alfredo Llaquet-Alsina**. Implemented by **ChatGPT**.
+
 Save the ChatGPT conversation you have open in Firefox as **one HTML file you can read and search offline**. In a long chat, Firefox may have only a handful of messages on the page at once. This extension scrolls back to the beginning for you and copies each message as it comes into view.
 
 Alfredo Llaquet-Alsina's Firefox extension is a fork of Gildas Lormeau's SingleFile. [Visit the parent project](https://github.com/gildas-lormeau/SingleFile).
