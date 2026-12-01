@@ -20,9 +20,11 @@ workflow does not send.
 Credentials come from MOZILLA_JWT_ISSUER and MOZILLA_JWT_SECRET, or from
 .amo-key at the repository root: issuer on the first line, secret on the second.`;
 
-const ADDON = "single-file";
 const API = "https://addons.mozilla.org/api/v5";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+// The Firefox fork targets its own listing (December 1, 2026).
+const { browser_specific_settings } = JSON.parse(readFileSync(join(ROOT, "manifest.json"), "utf8"));
+const ADDON = encodeURIComponent(browser_specific_settings.gecko.id);
 
 main().catch(error => {
 	console.error(error.message);

@@ -60,7 +60,7 @@
 		"description": "Command label: 'Custom shortcut #10'"
 	},
 	"menuSavePage": {
-		"message": "Speichern der Webseite mit SingleFile",
+		"message": "Speichern der Webseite mit Llaquetian Get Single File",
 		"description": "Menu entry: 'Save page with SingleFile'"
 	},
 	"menuSaveSelectedLinks": {
@@ -184,7 +184,7 @@
 		"description": "Menu entry: 'Auto-save' > Auto-save all tabs'"
 	},
 	"buttonDefaultTooltip": {
-		"message": "Webseite mit SingleFile abspeichern",
+		"message": "Webseite mit Llaquetian Get Single File abspeichern",
 		"description": "Button title: 'Save page with SingleFile'"
 	},
 	"buttonBlockedBadge": {
@@ -1108,6 +1108,10 @@
 	"logPanelFrameContents": {
 		"message": "Rahmeninhalte",
 		"description": "Label 'Frame contents' in the log panel"
+	},
+	"logPanelConversation": {
+		"message": "ChatGPT-Nachrichten",
+		"description": "Number of conversation messages captured so far"
 	},
 	"logPanelEmbeddedImage": {
 		"message": "Eingebettetes Bild",

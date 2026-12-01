@@ -3,6 +3,7 @@
  * contact : gildas.lormeau <at> gmail.com
  * 
  * This file is part of SingleFile.
+ * Modified for Llaquetian Get Single File on 2026-12-01 to capture ChatGPT conversations.
  *
  *   The code in this file is free software: you can redistribute it and/or 
  *   modify it under the terms of the GNU Affero General Public License 
@@ -28,6 +29,7 @@ import { fetch, frameFetch } from "./../../lib/single-file/fetch/content/content
 import * as ui from "./../../ui/content/content-ui.js";
 import { onError, getOpenFileBar, openFile, setLabels } from "./../../ui/common/common-content-ui.js";
 import * as yabson from "./../../lib/yabson/yabson.js";
+import { collectChatGPTConversation, isChatGPTConversation } from "./chatgpt-conversation.js";
 
 const singlefile = globalThis.singlefile;
 const bootstrap = globalThis.singlefileBootstrap;
@@ -46,6 +48,7 @@ const WAIT_FOR_USERSCRIPT_PROPERTY_NAME = "_singleFile_waitForUserScript";
 const ON_INIT_CAPTURE_EVENT_NAME = SINGLE_FILE_PREFIX + "on-init-capture";
 
 let processor, processing, downloadParser, openFileInfobar, scrollY, transform, overflow, lastStep;
+let conversationController;
 
 setLabels({
 	EMBEDDED_IMAGE_BUTTON_MESSAGE,
@@ -91,6 +94,7 @@ async function onMessage(message) {
 		if (message.method == "content.cancelSave") {
 			if (processor) {
 				processor.cancel();
+				conversationController?.abort();
 				ui.onEndPage();
 				if (openFileInfobar) {
 					openFileInfobar.cancel();
@@ -306,6 +310,7 @@ async function capturePage(message) {
 	try {
 		return await processPage(options);
 	} finally {
+		ui.onEndPage();
 		processing = false;
 		if (bootstrap) {
 			bootstrap.pageInfo.processing = false;
@@ -316,21 +321,23 @@ async function capturePage(message) {
 
 async function processPage(options) {
 	const frames = singlefile.processors.frameTree;
-	let framesSessionId;
-	singlefile.helper.initDoc(document);
+	const captureConversation = !options.selected && !options.frameId && !options.selectedElementsSelector && !options.saveRawPage &&
+		browser.runtime.getURL("").startsWith(MOZ_EXTENSION_PROTOCOL) && isChatGPTConversation(location.href, document);
+	if (!captureConversation) {
+		singlefile.helper.initDoc(document);
+	}
 	ui.onStartPage(options, cancelSave);
 	lastStep = undefined;
 	const manifest = browser.runtime.getManifest();
 	options.applicationName = manifest.name;
 	options.applicationVersion = manifest.version;
 	processor = new singlefile.SingleFile(options);
-	const preInitializationPromises = [];
 	let index = 0, maxIndex = 0, initializing;
 	options.onprogress = async event => {
 		const { options } = event.detail;
 		if (!processor.cancelled) {
 			if (event.type == event.RESOURCES_INITIALIZING) {
-				if (!initializing && options.insertEmbeddedScreenshotImage && options.compressContent) {
+				if (!initializing && !captureConversation && options.insertEmbeddedScreenshotImage && options.compressContent) {
 					initializing = true;
 					ui.setVisible(false);
 					const screenshotBlobURI = await sendMessage({
@@ -348,7 +355,7 @@ async function processPage(options) {
 			}
 			if (event.type == event.RESOURCES_INITIALIZED) {
 				maxIndex = event.detail.max;
-				if (options.loadDeferredContent) {
+				if (options.loadDeferredContent && !captureConversation) {
 					singlefile.processors.lazy.resetZoomLevel(options);
 				}
 			}
@@ -383,7 +390,6 @@ async function processPage(options) {
 	if (options.userScriptEnabled && waitForUserScript) {
 		await waitForUserScript(ON_INIT_CAPTURE_EVENT_NAME, options);
 	}
-	const cancelProcessor = processor.cancel.bind(processor);
 	if (options.insertEmbeddedImage && options.compressContent) {
 		ui.onInsertingEmbeddedImage(options);
 		openFileInfobar = getOpenFileBar();
@@ -394,6 +400,69 @@ async function processPage(options) {
 		}
 		ui.onInsertEmbeddedImage(options);
 	}
+	if (captureConversation) {
+		if (!processor.cancelled) {
+			await prepareChatGPTConversation(options);
+		}
+	} else {
+		await prepareLivePage(options, frames);
+	}
+	if (options.delayBeforeProcessing) {
+		await new Promise(resolve => setTimeout(resolve, options.delayBeforeProcessing * 1000));
+	}
+	options.win = globalThis;
+	const framesSessionId = options.frames?.sessionId;
+	try {
+		if (!processor.cancelled) {
+			await processor.run();
+		}
+	} finally {
+		if (framesSessionId) {
+			frames.cleanup(framesSessionId);
+		}
+	}
+	let page;
+	if (!processor.cancelled) {
+		if (options.confirmInfobarContent) {
+			options.infobarContent = await ui.promptInfobarContent(options.infobarContent) || "";
+		}
+		page = await processor.getPageData();
+		if (options.selected || options.optionallySelected) {
+			ui.unmarkSelection();
+		}
+		ui.onEndPage();
+		if (options.displayStats) {
+			console.log("SingleFile stats"); // eslint-disable-line no-console
+			console.table(page.stats); // eslint-disable-line no-console
+		}
+	}
+	if (options.delayAfterProcessing) {
+		await new Promise(resolve => setTimeout(resolve, options.delayAfterProcessing * 1000));
+	}
+	return page;
+}
+
+async function prepareChatGPTConversation(options) {
+	conversationController = new globalThis.AbortController();
+	try {
+		ui.onCollectConversation(0, options);
+		const { content, url, turnCount } = await collectChatGPTConversation({
+			doc: document,
+			signal: conversationController.signal,
+			onProgress: count => ui.onCollectConversation(count, options)
+		});
+		options.content = content;
+		options.url = url;
+		options.worklets = [];
+		ui.onCollectConversation(turnCount, options, true);
+	} finally {
+		conversationController = undefined;
+	}
+}
+
+async function prepareLivePage(options, frames) {
+	const preInitializationPromises = [];
+	const cancelProcessor = processor.cancel.bind(processor);
 	if (!options.saveRawPage && !processor.cancelled) {
 		let lazyLoadPromise;
 		if (options.loadDeferredContent) {
@@ -447,12 +516,7 @@ async function processPage(options) {
 			preInitializationAllPromises.then(() => resolve(preInitializationAllPromises));
 		});
 	}
-	if (options.delayBeforeProcessing) {
-		await new Promise(resolve => setTimeout(resolve, options.delayBeforeProcessing * 1000));
-	}
-	framesSessionId = options.frames && options.frames.sessionId;
 	const selectedFrame = options.frames && options.frames.find(frameData => frameData.requestedFrame);
-	options.win = globalThis;
 	if (selectedFrame) {
 		options.content = selectedFrame.content;
 		options.url = selectedFrame.baseURI;
@@ -469,29 +533,4 @@ async function processPage(options) {
 	} else {
 		options.doc = document;
 	}
-	if (!processor.cancelled) {
-		await processor.run();
-	}
-	if (framesSessionId) {
-		frames.cleanup(framesSessionId);
-	}
-	let page;
-	if (!processor.cancelled) {
-		if (options.confirmInfobarContent) {
-			options.infobarContent = await ui.promptInfobarContent(options.infobarContent) || "";
-		}
-		page = await processor.getPageData();
-		if (options.selected || options.optionallySelected) {
-			ui.unmarkSelection();
-		}
-		ui.onEndPage();
-		if (options.displayStats) {
-			console.log("SingleFile stats"); // eslint-disable-line no-console
-			console.table(page.stats); // eslint-disable-line no-console
-		}
-	}
-	if (options.delayAfterProcessing) {
-		await new Promise(resolve => setTimeout(resolve, options.delayAfterProcessing * 1000));
-	}
-	return page;
 }

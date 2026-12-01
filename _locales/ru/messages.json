@@ -184,7 +184,7 @@
 		"description": "Menu entry: 'Auto-save' > Auto-save all tabs'"
 	},
 	"buttonDefaultTooltip": {
-		"message": "Сохранить страницу с помощью SingleFile",
+		"message": "Сохранить страницу с помощью Llaquetian Get Single File",
 		"description": "Button title: 'Save page with SingleFile'"
 	},
 	"buttonBlockedBadge": {
@@ -1108,6 +1108,10 @@
 	"logPanelFrameContents": {
 		"message": "Содержимое фреймов",
 		"description": "Label 'Frame contents' in the log panel"
+	},
+	"logPanelConversation": {
+		"message": "Сообщения ChatGPT",
+		"description": "Number of conversation messages captured so far"
 	},
 	"logPanelEmbeddedImage": {
 		"message": "Встроенное изображение",

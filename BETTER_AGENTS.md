@@ -1,0 +1,304 @@
+In this file, the agents must maintain the change history, record the decisions made, keep an up-to-date map of all repository files explaining their purpose, explain the directives to be followed, and document how new decisions translate into new or updated directives and files. This documentation file can grow as much as convenience requires.
+
+# Llaquetian Get Single File maintenance guide
+
+Alfredo Llaquet-Alsina's Firefox fork of Gildas Lormeau's SingleFile saves a conversation from the ChatGPT web interface as one readable HTML document. Installation and use are covered in [the README](README.md). Packaging is covered in [the build guide](README-BUILD.md).
+
+- [Working directives](#working-directives)
+- [Capture architecture](#capture-architecture)
+- [Decisions and change history](#decisions-and-change-history)
+- [Verification](#verification)
+- [Repository file map](#repository-file-map)
+
+## Working directives
+
+- Read this guide before editing. In the same change, update the affected file-map entries, explain any new behavior or convention, and record the reason, date and verification. Keep the one-sentence instruction in `AGENTS.md` and the opening paragraph of this guide verbatim.
+- **Never send commits upstream.** The sole destination for this project's pushes and pull requests is Alfredo's `AlfredoLlaquet/Llaquetian-Get-Single-File` fork. Never push to `gildas-lormeau/SingleFile` or open a pull request against it. Fetching or pulling upstream changes into the fork is permitted. Check the push remote and the pull request's base repository before publishing changes.
+- **Keep both Firefox add-ons usable side by side.** A reader can enable SingleFile and Llaquetian Get Single File in the same Firefox profile and choose either toolbar button on the same tab. Preserve the fork's distinct display name, tooltips and Gecko ID, its independent settings, and its unassigned default keyboard shortcuts. Keep Firefox commands available for readers to assign their own keys.
+- Keep responsibilities recognizable. Browser controls initiate a save, the background manages the job, the content script reads the tab, and SingleFile prepares the archive. Keep ChatGPT-specific selectors and traversal together. Prefer existing components and explicit names that a maintainer can trace from Firefox into the source.
+- Make the implementation verifiable. For a capture change, test the produced HTML in Firefox with a conversation whose early messages disappear from the live document. An assertion about the final file can catch data loss that a successful download alone would miss.
+- Maintain documentation alongside code. Write the fork's `README.md` for general Firefox users and end it with a section titled **Nerd Section** for technical details. Put reproducible build instructions in the build guide, and implementation rationale and verification here. Explain an unresolved limitation at the point where it affects the reader.
+- Use the existing JavaScript conventions, including ES modules, tabs, double quotes and semicolons. Change source in `src/` and regenerate affected checked-in bundles with the production Rollup configuration. Keep third-party licenses and attributions with redistributed software.
+
+## Capture architecture
+
+| Component | Responsibility |
+| --- | --- |
+| Firefox toolbar and commands | Firefox calls the handlers in `src/ui/bg/ui-button.js` or `ui-commands.js`. They pass the selected tabs and save options to `src/core/bg/business.js`. |
+| Background job | The background selects a profile, injects the content scripts, starts a save, and handles cancellation. The content script runs in the tab that owns the rendered conversation. |
+| Conversation capture | ChatGPT can discard messages once they leave the viewport. The collector reads successive rendered windows, remembers individual messages by identity, and assembles their contents into an ordered document. A conversation turn can contain both the prompt and the reply. |
+| Single-file output | The content save path supplies the assembled HTML and its source URL to SingleFile. The existing processor handles resource embedding, filenames and output according to the active profile. Download code handles the completed archive. |
+| Browser runtime | Firefox loads the compiled bundles listed in `manifest.json` or injected by the background. Rollup maps the content entry point to `lib/single-file-extension.js`. The top-level `lib/` also includes the pinned upstream capture engine. |
+
+In `src/core/content/content.js`, `processPage` selects the conversation path for a Firefox whole-page save on a recognized conversation URL. Explicit selection, frame, CSS-selector and raw-page captures use the existing page path. Autosave runs through the separate content bootstrap. The collector reads the open tab with the extension's existing permissions and uses the conversation visible to the reader. A log line reports collection progress. Cancellation reaches the collector through an abort signal. On success, the processor receives the transcript string in `options.content` and the conversation's address in `options.url`.
+
+The HTTPS hosts are `chatgpt.com` and `chat.openai.com`. Supported paths include `/c/<id>`, the guest-chat route `/uc/<id>`, `/g/<gpt-or-project>/c/<id>` and `/share/<id>`. At `/` or `/g/<id>`, visible message markup is also required because an empty start page uses the same URL.
+
+The collector recognizes numbered conversation turns and the timeline layout that gives the prompt and answer separate search-unit keys. It finds the scrolling ancestor and accounts for negative offsets in a reverse-flex list. At the top it allows time for older batches to arrive. It then advances by part of a viewport, preserving an overlap between adjacent samples. Stable message IDs distinguish repeated text. A known missing ordinal, uncertain ordering, a conversation change, or a visibly streaming response stops the save. The active message and scroll offset provide an anchor for returning to the reading position.
+
+The archive uses static HTML and a local stylesheet. Message snapshots preserve rendered text, code, tables, links and available images. Capturing the image source while a message is mounted matters for temporary blob URLs. An attachment represented by a link keeps that link. On an unnumbered timeline, the visible overlap and settled ends provide the evidence of completeness available to this code.
+
+## Decisions and change history
+
+| Date | Decision and reason | Effect on files and maintenance |
+| --- | --- | --- |
+| 2026-12-01 | Created the public Firefox fork of `gildas-lormeau/SingleFile`, starting from upstream commit `3b7679f0ef9046638c336580fda72471d4d93a5d` (extension 1.43.0). Upstream already serializes pages and embeds resources. | Keep upstream history in Git, retain the GNU AGPL and third-party notices, and identify the fork in the README, Firefox manifest and redistributed archives. |
+| 2026-12-01 | Archive the open ChatGPT conversation as Firefox renders it. A snapshot of one viewport can omit the beginning, the middle, or both. | Keep conversation recognition, traversal, message ordering and formatting in the content layer, then hand the result to SingleFile. Changes to ordinary page or selection capture warrant separate verification whenever their shared entry point changes. |
+| 2026-12-01 | Give the fork its own Firefox identity so both add-ons can be installed and their settings kept separately. | `manifest.json` identifies version `1.43.0.1` with Gecko ID `llaquetian-get-single-file@extensions.thecrumbs.org`. Package metadata and toolbar labels identify the fork. The AMO release-notes helper derives its target from this manifest. |
+| 2026-12-01 | Alfredo requires both add-ons to work on the same tab. Giving each capture command a distinguishable owner lets a reader choose the standard page snapshot or the conversation archive. | The fork's display name is **Llaquetian Get Single File**. Its commands in `manifest.json` omit `suggested_key` so SingleFile can keep its own default bindings. Firefox stores separate preferences for each Gecko ID. |
+| 2026-12-01 | Make a keyless Firefox test package and ship corresponding source and attributions. | `./build-extension.sh --keyless` builds an unsigned Firefox ZIP and a source ZIP that includes the pinned capture-engine source. It includes notices in both archives. The inherited store workflow uses the standard build mode. |
+| 2026-12-01 | Apply the GitHub Repository Documentation and Software Project Working Rules directives. | Added the verbatim `AGENTS.md` entry point and this guide. Keep the inventory, requirements, dependencies, decisions and verification current as the fork evolves. |
+| 2026-12-01 | Keep this fork independent. Alfredo directed that its commits must never be sent upstream. | The working directive above restricts pushes and the base of pull requests to Alfredo's fork. Maintainers may still fetch upstream changes for use here. |
+| 2026-12-01 | Provide documentation specifically for people saving ChatGPT conversations in Firefox. | The root `README.md` covers installation, saving and reading the archive in everyday language. Its final **Nerd Section** houses technical details. The Firefox and source packages use the same filename. |
+
+For changes predating the fork, the upstream commit above and its ancestors contain the original file-level history.
+
+## Verification
+
+| Command from the repository root | What it checks |
+| --- | --- |
+| `npm ci` | Installs the dependency versions recorded in the lockfile. Use the Node version from the build guide. |
+| `npx eslint .`, then `npm test` | Checks JavaScript lint rules and runs the Node regression suite. |
+| `./build-extension.sh --keyless` | Regenerates the Firefox runtime and creates the unsigned add-on and corresponding source ZIPs without a publisher key. Review changes in `lib/` before committing a source change. |
+| `python3 test/firefox-chatgpt.py ./singlefile-extension-firefox.zip` | Uses Selenium, desktop Firefox, geckodriver and OpenSSL to exercise the packaged add-on against local conversation fixtures. Append `window-500 reverse-500` to run just the two 500-message cases. Set `FIREFOX_BINARY` and `GECKODRIVER` for installations outside the normal search path. |
+
+On the downloaded HTML, check the first and last messages, a message from the middle, order, repeated wording from distinct messages, and the rendering of rich content. Check that the open conversation returns to its reading position after the capture.
+
+### December 1, 2026 verification record
+
+- The 36 upstream Node regression tests and repository ESLint passed.
+- Two live signed-out saves at `chatgpt.com/uc/<id>` exercised real guest conversations. Each four-message archive reopened offline in Firefox 161.0 with the correct speakers and text. The first preserved a code block and excluded sidebar controls. The second preserved all 40 numbered code lines and their end marker from a 2,143-pixel conversation in a 682-pixel viewport. The live scroll position was 238 pixels before and after the second save.
+- On the local windowed fixture, upstream SingleFile saved only messages 9 through 13. The fork passed all ten packaged-extension scenarios in Firefox 161.0. The `window`, `shells`, `hydrate`, `reverse` and `transcript` cases each captured all 24 messages, and `long` captured all 120. At most eight messages were mounted at a time in those fixtures. The `gap`, `stream`, `cancel` and `navigate` cases each ended without a download.
+- Each successful fixture test reopened the archived HTML in Firefox and checked exact order, identical wording in separate turns, code, a table, a resolved link, and both HTTPS and temporary blob images embedded in the download. The tests also checked that the sidebar and unsent draft were omitted and that capture restored the reading position.
+- The final Firefox package passed all twelve regression cases, including `window-500` and `reverse-500`. Both 500-message downloads preserved every speaker and body, seven 60-paragraph replies and four identical prompts. The forward fixture took 85.1 seconds with at most six messages mounted. The reverse fixture took 121.6 seconds with at most eight mounted and nine delayed 50-message history batches. These times describe the controlled fixtures.
+- A separate 240-message fixture reused six DOM nodes for the conversation and varied the length of the answers. Firefox saved all 1,701 paragraphs in order, including 24 identical prompts and 12 answers spanning roughly three to four viewports. The download took 68.29 seconds. Capture returned to message 138 with its original 92-pixel offset.
+- A separate Firefox toolbar test exposed 16 assistant headings before their bodies arrived 750 ms later. The download contained all 16 completed answers in order.
+- The packaged runtime passed the ten regression scenarios on a repeat run. Two additional toolbar checks verified all 24 messages on a guest conversation route and ordinary-page behavior on an empty ChatGPT homepage. At most six of the 120 messages in the long fixture were mounted at once.
+- In desktop Firefox 161.0, an ordinary toolbar save retained two paragraphs, an embedded SVG and an iframe. On a local HTTPS conversation route, Firefox's **Save selection** and **Save frame** menu items produced files containing the selected rich text and the target frame, respectively. All three downloads were reopened and inspected in Firefox.
+- Both installation orders passed in Firefox 161.0 with the two add-ons enabled in one profile. On the same tab, SingleFile saved messages 9–13, Llaquetian Get Single File saved all 24, and SingleFile saved messages 9–13 again. The reading position stayed at 1,500 pixels. Firefox displayed distinct toolbar tooltips and independent named settings profiles. The Firefox commands API reported SingleFile's Linux shortcuts as `Ctrl+Alt+S` and `Ctrl+Shift+U`. The two equivalent commands in the fork had empty bindings and remained available for assignment.
+
+## Repository file map
+
+Paths are relative to the repository root. Each table lists tracked files by purpose. Grouped entries name every member and explain what distinguishes them. The map covers both editable sources and compiled runtime files because Firefox loads both. Downloadable ZIPs, installed dependencies and build staging are local products.
+
+### Project, build and GitHub files
+
+| File | Purpose |
+| --- | --- |
+| `AGENTS.md` | Entry point that directs each repository modification to this guide. |
+| `BETTER_AGENTS.md` | Working directives, architecture, decisions, verification and file inventory. |
+| `README.md` | General Firefox users' guide to installing the fork and saving and reading conversations. The final **Nerd Section** explains technical details. |
+| `README-BUILD.md` | Build prerequisites, locked dependencies and instructions for making the Firefox and source archives. |
+| `REVIEW.md` | Upstream review checklist for changes to source, generated output, browser APIs, options and labels. |
+| `LICENSE` | GNU Affero General Public License, version 3. Source headers specify version 3 or later and state any file-specific additional permission. |
+| `THIRD_PARTY_NOTICES.txt` | Attribution and license notices for bundled dependencies, including MIT and BSD-3-Clause components from the pinned capture engine, the icon artwork and Mozilla Readability. |
+| `contributors.md` | Upstream contributor acknowledgments. |
+| `faq.md` | Answers to frequently asked questions about SingleFile. |
+| `known-issues.md` | SingleFile limitations, browser-specific behavior and workarounds. |
+| `privacy.md` | Upstream description of data access, local saves and optional services. |
+| `manifest.json` | Distinct Firefox add-on identity, entry points, scripts, permissions, commands with unassigned keys, sidebar and options registration. |
+| `package.json` | Node module type, runtime and build dependencies, and npm scripts. |
+| `package-lock.json` | Exact versions and integrity records for the root npm dependency tree. |
+| `build.sh` | Runs the production Rollup configuration to write the checked-in browser bundles. |
+| `build-extension.sh` | Installs locked dependencies, builds the runtime and produces the Firefox and corresponding source ZIPs. |
+| `rollup.config.js` | Lists production entries and outputs and applies bundling, minification and special handling for embedded ZIP code. |
+| `rollup.config.dev.js` | Defines the development build using a neighboring single-file-core checkout. |
+| `eslint.config.mjs` | JavaScript lint rules, code style and generated or vendored exclusions. |
+| `.gitignore` | Excludes dependency trees, local keys, editor settings, staging and generated release ZIPs. |
+| `.claude/skills/verify/SKILL.md` | Upstream procedure for exercising an extension save in a real browser with its companion test checkout. |
+| `.github/FUNDING.yml` | Upstream funding links recognized by GitHub. |
+| `.github/ISSUE_TEMPLATE/bug_report.md` | GitHub template for reporting a reproducible defect. |
+| `.github/ISSUE_TEMPLATE/feature_request.md` | GitHub template for proposing a feature. |
+| `.github/workflows/ci.yml` | Installs dependencies, lints, tests, builds, and checks committed output and package invariants. |
+| `.github/workflows/publish.yml` | Inherited Firefox publishing workflow with credential checks, validation and store-submission steps. |
+
+### Firefox translations
+
+| File | Purpose |
+| --- | --- |
+| `_locales/az/messages.json` | Azerbaijani strings for Firefox localization keys. |
+| `_locales/de/messages.json` | German strings for Firefox localization keys. |
+| `_locales/en/messages.json` | English (default catalog) strings for Firefox localization keys. |
+| `_locales/es/messages.json` | Spanish strings for Firefox localization keys. |
+| `_locales/fr/messages.json` | French strings for Firefox localization keys. |
+| `_locales/it/messages.json` | Italian strings for Firefox localization keys. |
+| `_locales/ja/messages.json` | Japanese strings for Firefox localization keys. |
+| `_locales/nl_NL/messages.json` | Dutch (Netherlands) strings for Firefox localization keys. |
+| `_locales/pl/messages.json` | Polish strings for Firefox localization keys. |
+| `_locales/pt_PT/messages.json` | Portuguese (Portugal) strings for Firefox localization keys. |
+| `_locales/pt_br/messages.json` | Portuguese (Brazil) strings for Firefox localization keys. |
+| `_locales/ru/messages.json` | Russian strings for Firefox localization keys. |
+| `_locales/sv/messages.json` | Swedish strings for Firefox localization keys. |
+| `_locales/tr/messages.json` | Turkish strings for Firefox localization keys. |
+| `_locales/uk/messages.json` | Ukrainian strings for Firefox localization keys. |
+| `_locales/vi/messages.json` | Vietnamese strings for Firefox localization keys. |
+| `_locales/zh_CN/messages.json` | Chinese (simplified) strings for Firefox localization keys. |
+| `_locales/zh_TW/messages.json` | Chinese (traditional) strings for Firefox localization keys. |
+
+### Capture and background source
+
+| File | Purpose |
+| --- | --- |
+| `src/index.js` | Public bridge for injecting capture scripts and obtaining page data with the extension fetch adapters. |
+| `src/core/common/download.js` | Shared page-delivery code for foreground saving, sharing and transfer to the background. |
+| `src/core/content/content-bootstrap.js` | Initializes per-tab state, handles autosave lifecycle and shortcuts, and recognizes saved pages. |
+| `src/core/content/content-frames.js` | Registers extension fetch support in page frames. |
+| `src/core/content/content.js` | Handles save and capture messages in the top-level tab, gathers capture input, calls SingleFile and handles progress or cancellation. |
+| `src/core/content/chatgpt-conversation.js` | Recognizes conversation routes, traverses the message list, joins rendered message windows, and prepares transcript HTML for the capture pipeline. |
+| `src/core/bg/archive-store.js` | IndexedDB storage for archive pages, binary data, failures, titles and ordering. |
+| `src/core/bg/archive.js` | Handles archive UI messages and assembles archive metadata and filenames for saves. |
+| `src/core/bg/autosave-tabs.js` | Updates the set of autosaved tabs and responds to browser tab-group changes. |
+| `src/core/bg/autosave-util.js` | Determines whether autosave is active for a tab and refreshes saved tab settings. |
+| `src/core/bg/autosave.js` | Coordinates automatic saves with tab lifecycle events and received page captures. |
+| `src/core/bg/background.html` | Loads the scripts that run the extension background page. |
+| `src/core/bg/bookmarks.js` | Registers bookmark listeners and saves pages when configured bookmark events occur. |
+| `src/core/bg/bootstrap.js` | Supplies initial profile, tab and autosave information to an opening content script. |
+| `src/core/bg/business.js` | Schedules and cancels capture jobs, injects scripts, and coordinates single tabs, groups, URLs and archives. |
+| `src/core/bg/companion.js` | Delivers save data to the optional native SingleFile companion. |
+| `src/core/bg/config.js` | Defines defaults, migrates saved configuration, resolves URL rules and manages profiles and menu layout. |
+| `src/core/bg/devtools.js` | Relays stylesheet and script edits made through developer tools to the target tab. |
+| `src/core/bg/download-util.js` | Calls the browser download API and handles invalid filename characters and retry naming. |
+| `src/core/bg/downloads.js` | Receives processed data and dispatches it to the browser or a configured output destination. |
+| `src/core/bg/editor.js` | Opens editor tabs and transfers archived contents and editing options to them. |
+| `src/core/bg/external-capture-permissions.js` | Tracks consent requests for external capture clients and validates responses from the options UI. |
+| `src/core/bg/external-messages.js` | Handles supported external commands and constructs capture settings for integrations. |
+| `src/core/bg/index.js` | Background entry point that routes extension messages to their modules. |
+| `src/core/bg/requests.js` | Enables referrer handling for resource fetch retries. |
+| `src/core/bg/sync-storage.js` | Splits settings over sync-storage quotas and reassembles them on reads. |
+| `src/core/bg/tabs-data.js` | Stores persistent and temporary per-tab settings across extension tab events. |
+| `src/core/bg/tabs-util.js` | Shared tab query, messaging and browser identity-flow helpers. |
+| `src/core/bg/tabs.js` | Dispatches browser tab lifecycle events and handles tab-related requests from content scripts. |
+
+### UI source and pages
+
+| File | Purpose |
+| --- | --- |
+| `src/ui/bg/index.js` | Coordinates toolbar, menu and progress updates for background jobs. |
+| `src/ui/bg/ui-archive.js` | Displays stored archive items and handles item operations in the archive UI. |
+| `src/ui/bg/ui-batch-save-urls.js` | Manages the URL input list, profiles and batch-save controls. |
+| `src/ui/bg/ui-button.js` | Maps toolbar clicks to save or cancel and updates button appearance as a job progresses. |
+| `src/ui/bg/ui-commands.js` | Maps extension keyboard commands to save, archive or profile actions. |
+| `src/ui/bg/ui-editor.js` | Operates the annotation editor toolbar, file handling and archive-page navigation. |
+| `src/ui/bg/ui-help.js` | Initializes localized help-page content. |
+| `src/ui/bg/ui-menus-editor.js` | Renders and edits the configurable context-menu layout. |
+| `src/ui/bg/ui-menus.js` | Builds live context menus and dispatches their actions. |
+| `src/ui/bg/ui-options-editor.js` | Loads, validates and writes raw JSON configuration in the options editor. |
+| `src/ui/bg/ui-options-menus.js` | Displays the menu editor link and current menu configuration state in options. |
+| `src/ui/bg/ui-options.js` | Loads, displays and persists profiles, per-site rules and capture preferences. |
+| `src/ui/bg/ui-panel.js` | Switches the sidebar between options, pending jobs, batch URLs and archive pages. |
+| `src/ui/bg/ui-pendings.js` | Lists active or queued tasks, selects their tabs and handles cancellation. |
+| `src/ui/bg/ui-viewer.js` | Opens saved content from an extension blob URL, including compressed archives. |
+| `src/ui/common/common-content-ui.js` | Reusable in-page controls for errors, file selection and sharing. |
+| `src/ui/common/filename-replacement.js` | Filename-character replacement rules and formatting shared by UI previews and settings. |
+| `src/ui/common/menu-layout.js` | Default menu tree, entry creation and layout normalization. |
+| `src/ui/content/content-ui-editor-web.js` | Runs inside the editable document and implements annotations, highlighting, cuts, formatting and import. |
+| `src/ui/content/content-ui.js` | Builds save progress, cancellation, selection marking, prompts and stage logs on the live page. |
+| `src/ui/pages/archive.html`, `src/ui/pages/archive.css` | Archive manager markup and its presentation. |
+| `src/ui/pages/batch-save-urls.html`, `src/ui/pages/batch-save-urls.css` | Batch URL entry and queue interface and its presentation. |
+| `src/ui/pages/editor.html`, `src/ui/pages/editor.css` | Annotation editor shell, toolbar and layout. |
+| `src/ui/pages/help.html`, `src/ui/pages/help_zh_CN.html`, `src/ui/pages/help.css` | English help, Simplified Chinese help and their shared styling. |
+| `src/ui/pages/menus.html`, `src/ui/pages/menus.css` | Context-menu layout editor and its presentation. |
+| `src/ui/pages/options.html`, `src/ui/pages/options.css` | Preferences and profile interface and its presentation. |
+| `src/ui/pages/options-editor.html` | Standalone JSON editor for the extension configuration. |
+| `src/ui/pages/panel.html`, `src/ui/pages/panel.css` | Firefox sidebar shell and its pane and navigation styles. |
+| `src/ui/pages/pendings.html`, `src/ui/pages/pendings.css` | Pending tasks interface and its presentation. |
+| `src/ui/pages/viewer.html` | Internal document used to display a captured file. |
+
+### Libraries and adapters
+
+| File | Purpose |
+| --- | --- |
+| `src/lib/dropbox/dropbox.js` | Dropbox upload client for the corresponding optional destination. |
+| `src/lib/gdrive/gdrive.js` | Google Drive authentication and upload implementation. |
+| `src/lib/github/github.js` | GitHub repository upload client for saved files. |
+| `src/lib/mcp/mcp.js` | Model Context Protocol client that sends saves to a configured filesystem tool. |
+| `src/lib/readability/Readability.js` | Mozilla Readability article parser used by the editor's formatting feature. |
+| `src/lib/readability/Readability-readerable.js` | Lightweight heuristic for deciding whether the article parser is suitable for a document. |
+| `src/lib/readability/LICENSE-2.0.txt` | Complete Apache License, version 2.0, used by the bundled Mozilla Readability files. |
+| `src/lib/rest-form-api/index.js` | Sends captured files or page URLs by multipart POST to a configured endpoint. |
+| `src/lib/s3/s3.js` | S3-compatible storage upload implementation. |
+| `src/lib/single-file/background.js` | Registers the engine's background message handlers for fetches, frames and deferred-resource timers. |
+| `src/lib/single-file/browser-polyfill/chrome-browser-polyfill.js` | Provides the subset of promise-based extension APIs needed on compatible chrome.* implementations. |
+| `src/lib/single-file/core/bg/scripts.js` | Loads and injects capture scripts and frame scripts into a target tab. |
+| `src/lib/single-file/fetch/bg/fetch.js` | Performs background resource fetches and handles request headers and retries. |
+| `src/lib/single-file/fetch/content/content-fetch.js` | Fetch adapter and request/response transport for content scripts and frames. |
+| `src/lib/single-file/frame-tree/bg/frame-tree.js` | Relays frame-tree messages and frame options between a tab's frames. |
+| `src/lib/single-file/lazy/bg/lazy-timeout.js` | Schedules and clears background timers used when loading deferred resources in frames. |
+| `src/lib/web-stream/index.js` | Defines minimal stream constructor fallbacks where the browser omits them. |
+| `src/lib/webdav/webdav.js` | WebDAV upload implementation for the corresponding optional destination. |
+| `src/lib/woleet/woleet.js` | Sends optional proof-of-existence requests and contains the public build's key placeholder. |
+| `src/lib/yabson/yabson.js` | Serializes and parses structured or binary values sent through extension messaging. |
+| `src/lib/mhtml-to-html/convert.js` | Resolves, converts and embeds resources from parsed MHTML into a usable HTML document. |
+| `src/lib/mhtml-to-html/dom-parser-node.js` | Supplies the DOM adapter used for MHTML conversion outside the browser. |
+| `src/lib/mhtml-to-html/mod.js` | Browser entry points for parsing and converting MHTML. |
+| `src/lib/mhtml-to-html/mod-node.js` | Node.js entry points for MHTML parsing and conversion. |
+| `src/lib/mhtml-to-html/mod-deno.js` | Deno entry points for MHTML parsing and conversion. |
+| `src/lib/mhtml-to-html/mod.d.ts` | TypeScript definitions for the conversion API and document, resource and DOM types. |
+| `src/lib/mhtml-to-html/parse.js` | Parses MIME headers, multipart boundaries and resources in the source archive. |
+| `src/lib/mhtml-to-html/srcset-parser.js` | Reads and serializes candidate URLs in image srcset attributes during conversion. |
+| `src/lib/mhtml-to-html/util.js` | Byte, MIME-header and content-transfer decoding helpers. |
+| `src/lib/mhtml-to-html/vendor/csstree.esm.js` | Vendored CSSTree parser and generator used to process CSS during conversion. |
+| `src/lib/mhtml-to-html/vendor/LICENSE.txt` | License notice redistributed with the vendored CSS parser. |
+| `src/lib/mhtml-to-html/vendor/README.md` | Identifies the origin of the vendored CSS parser. |
+
+### Compiled browser runtime
+
+| File | Purpose |
+| --- | --- |
+| `lib/chrome-browser-polyfill.js` | Built version of the extension API polyfill. |
+| `lib/single-file-archive.js` | Bundled upstream multi-page archive implementation. |
+| `lib/single-file-background.js` | Built engine-to-extension background adapters for capture. |
+| `lib/single-file-bootstrap.js` | Upstream document-start initialization for capture. |
+| `lib/single-file-extension-background.js` | Production extension background bundle from src/core/bg/index.js. |
+| `lib/single-file-extension-bootstrap.js` | Built extension content bootstrap, including autosave initialization. |
+| `lib/single-file-extension-core.js` | Built public extension integration entry point from src/index.js. |
+| `lib/single-file-extension-editor-helper.js` | Upstream editor helper bundle used to display and manipulate saved documents. |
+| `lib/single-file-extension-editor.js` | Built editor script injected into an editable document. |
+| `lib/single-file-extension-frames.js` | Built extension-specific script for frame resource requests. |
+| `lib/single-file-extension.js` | Production top-level content capture bundle. Rebuild when the collector or its caller changes. |
+| `lib/single-file-frames.js` | Bundled upstream engine code for collecting frame contents. |
+| `lib/single-file-hooks-frames.js` | Upstream page-world hooks installed at document start. |
+| `lib/single-file-infobar.js` | Upstream information bar shown in saved pages when enabled. |
+| `lib/single-file-notes.js` | Upstream note and highlight support. |
+| `lib/single-file-z-worker.js` | Background worker used for ZIP operations. |
+| `lib/single-file-zip.js` | ZIP library bundle used by extension pages and archive handling. |
+| `lib/single-file-zip.min.js` | Minified ASCII-only ZIP code embedded in self-extracting saved pages. |
+| `lib/single-file.js` | Upstream SingleFile page capture, serialization and resource embedding engine. |
+| `lib/web-stream.js` | Built stream constructor fallbacks used by content scripts. |
+
+### UI images
+
+| File | Purpose |
+| --- | --- |
+| `src/ui/resources/button_cancel.png`, `src/ui/resources/button_ok.png` | Cancel and confirm icons. |
+| `src/ui/resources/button_cut_inner.png`, `src/ui/resources/button_cut_outer.png` | Cut a selected part of the document or material outside it. |
+| `src/ui/resources/button_delete.png`, `src/ui/resources/button_delete_all.png` | Delete one entry or all entries in the relevant toolbar. |
+| `src/ui/resources/button_download.png`, `src/ui/resources/button_print.png` | Download and print controls. |
+| `src/ui/resources/button_edit.png`, `src/ui/resources/button_infobar_edit.png` | Edit a configuration entry or edit the archive's information bar. |
+| `src/ui/resources/button_import_mht.png`, `src/ui/resources/button_new.png` | Import an MHTML document or create a new item. |
+| `src/ui/resources/button_highlighter_blue.png`, `src/ui/resources/button_highlighter_green.png`, `src/ui/resources/button_highlighter_pink.png`, `src/ui/resources/button_highlighter_yellow.png` | Highlight colors, identified by filename. |
+| `src/ui/resources/button_highlighter_delete.png` | Removes an existing highlight. |
+| `src/ui/resources/button_highlighter_hidden.png`, `src/ui/resources/button_highlighter_visible.png` | Indicate and toggle highlight visibility. |
+| `src/ui/resources/button_note_blue.png`, `src/ui/resources/button_note_green.png`, `src/ui/resources/button_note_pink.png`, `src/ui/resources/button_note_yellow.png` | Note colors, identified by filename. |
+| `src/ui/resources/button_note_edit.png`, `src/ui/resources/button_note_format.png` | Enable page editing or reformat the page as a readable article. |
+| `src/ui/resources/button_note_hidden.png`, `src/ui/resources/button_note_visible.png` | Indicate and toggle note visibility. |
+| `src/ui/resources/button_redo_cut.png`, `src/ui/resources/button_undo_all_cut.png`, `src/ui/resources/button_undo_cut.png` | Redo a cut, undo all cuts, or undo the most recent cut. |
+| `src/ui/resources/icon_16.png`, `src/ui/resources/icon_32.png`, `src/ui/resources/icon_48.png`, `src/ui/resources/icon_64.png`, `src/ui/resources/icon_128.png` | Standard extension icons at the square pixel size in the filename. |
+| `src/ui/resources/icon_128_wait0.png`, `src/ui/resources/icon_128_wait1.png`, `src/ui/resources/icon_128_wait2.png`, `src/ui/resources/icon_128_wait3.png`, `src/ui/resources/icon_128_wait4.png`, `src/ui/resources/icon_128_wait5.png`, `src/ui/resources/icon_128_wait6.png`, `src/ui/resources/icon_128_wait7.png`, `src/ui/resources/icon_128_wait8.png` | Sequential frames of the toolbar icon while a save is in progress. |
+
+### Tests and supporting tools
+
+| File | Purpose |
+| --- | --- |
+| `test/fixtures/chatgpt-scroll.html` | Local conversation fixture with a scrollable window of rendered messages. The Firefox regression test can check the saved file against known contents. |
+| `test/firefox-chatgpt.py` | Runs the packaged extension against an isolated HTTPS conversation fixture in a disposable Firefox profile and inspects the downloaded archive. |
+| `test/domain-profile-menu.test.js` | Verifies that the selected profile shown in a context menu follows the active domain. |
+| `test/fetch-headers.test.js` | Checks parsing of response headers returned by the extension fetch transport. |
+| `test/fetch-referrer-retry.test.js` | Exercises the retry decision and referrer bookkeeping for failing resource requests. |
+| `test/filename-replacement.test.js` | Compares filename replacement rules, preview behavior and download fallbacks. |
+| `test/sync-storage.test.js` | Tests quota-aware synchronization, chunk cleanup and round trips including Unicode. |
+| `tools/amo-release-notes.mjs` | Reads the Gecko ID from the fork's manifest and updates a version's release notes on Mozilla Add-ons when explicitly run with credentials. |
+| `tools/mcp-server/package.json` | Dependencies and startup command for the optional local filesystem MCP server. |
+| `tools/mcp-server/package-lock.json` | Locked dependency tree for that separate server. |
+| `tools/mcp-server/server.js` | Serves the filesystem tools used by the optional MCP destination. |
+| `tools/mcp-server/start.sh` | Launches the local MCP server. |

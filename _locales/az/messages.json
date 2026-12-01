@@ -60,7 +60,7 @@
 		"description": "Command label: 'Custom shortcut #10'"
 	},
 	"menuSavePage": {
-		"message": "Səhifəni SingleFile ilə yaddaşa qeyd et",
+		"message": "Səhifəni Llaquetian Get Single File ilə yaddaşa qeyd et",
 		"description": "Menu entry: 'Save page with SingleFile'"
 	},
 	"menuSaveSelectedLinks": {
@@ -184,7 +184,7 @@
 		"description": "Menu entry: 'Auto-save' > Auto-save all tabs'"
 	},
 	"buttonDefaultTooltip": {
-		"message": "SingleFile ilə səhifəni yaddaşa qeyd et",
+		"message": "Llaquetian Get Single File ilə səhifəni yaddaşa qeyd et",
 		"description": "Button title: 'Save page with SingleFile'"
 	},
 	"buttonBlockedBadge": {
@@ -1108,6 +1108,10 @@
 	"logPanelFrameContents": {
 		"message": "Frame məzmunu",
 		"description": "Label 'Frame contents' in the log panel"
+	},
+	"logPanelConversation": {
+		"message": "ChatGPT mesajları",
+		"description": "Number of conversation messages captured so far"
 	},
 	"logPanelEmbeddedImage": {
 		"message": "Gömülü şəkil",

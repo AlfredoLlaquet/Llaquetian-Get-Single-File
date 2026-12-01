@@ -60,7 +60,7 @@
 		"description": "Command label: 'Custom shortcut #10'"
 	},
 	"menuSavePage": {
-		"message": "SingleFile でページを保存",
+		"message": "Llaquetian Get Single File でページを保存",
 		"description": "Menu entry: 'Save page with SingleFile'"
 	},
 	"menuSaveSelectedLinks": {
@@ -184,7 +184,7 @@
 		"description": "Menu entry: 'Auto-save' > Auto-save all tabs'"
 	},
 	"buttonDefaultTooltip": {
-		"message": "SingleFile でページを保存",
+		"message": "Llaquetian Get Single File でページを保存",
 		"description": "Button title: 'Save page with SingleFile'"
 	},
 	"buttonBlockedBadge": {
@@ -1108,6 +1108,10 @@
 	"logPanelFrameContents": {
 		"message": "フレームの内容",
 		"description": "Label 'Frame contents' in the log panel"
+	},
+	"logPanelConversation": {
+		"message": "ChatGPT のメッセージ",
+		"description": "Number of conversation messages captured so far"
 	},
 	"logPanelEmbeddedImage": {
 		"message": "埋め込み画像",

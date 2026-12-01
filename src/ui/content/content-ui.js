@@ -3,6 +3,7 @@
  * contact : gildas.lormeau <at> gmail.com
  * 
  * This file is part of SingleFile.
+ * Modified for Llaquetian Get Single File on 2026-12-01 to show conversation capture progress.
  *
  *   The code in this file is free software: you can redistribute it and/or 
  *   modify it under the terms of the GNU Affero General Public License 
@@ -49,6 +50,7 @@ const UI_DIRECTION = getMessage("@@bidi_dir", "ltr");
 const LOG_PANEL_WIDTH = getMessage("logPanelWidth", "122");
 const LOG_PANEL_DEFERRED_CONTENT_MESSAGE = getMessage("logPanelDeferredContent", "Deferred content");
 const LOG_PANEL_FRAME_CONTENTS_MESSAGE = getMessage("logPanelFrameContents", "Frame contents");
+const LOG_PANEL_CONVERSATION_MESSAGE = getMessage("logPanelConversation", "ChatGPT messages");
 const LOG_PANEL_EMBEDDED_IMAGE_MESSAGE = getMessage("logPanelEmbeddedImage", "Embedded image");
 const LOG_PANEL_STEP_MESSAGE = getMessage("logPanelStep", "Step");
 const MASK_CANCEL_BUTTON_MESSAGE = getMessage("maskCancelButton", "Cancel (Esc)");
@@ -80,6 +82,7 @@ export {
 	onStartPage,
 	onEndPage,
 	onLoadResource,
+	onCollectConversation,
 	onInsertingEmbeddedImage,
 	onInsertEmbeddedImage,
 	onLoadingDeferResources,
@@ -319,6 +322,10 @@ function onLoadResource(index, maxIndex, options) {
 	if (options.shadowEnabled && options.progressBarEnabled) {
 		updateProgressBar(index, maxIndex);
 	}
+}
+
+function onCollectConversation(count, options, complete) {
+	updateLog("conversation", LOG_PANEL_CONVERSATION_MESSAGE + " · " + count, complete ? "✓" : "…", options);
 }
 
 function onLoadingDeferResources(options) {

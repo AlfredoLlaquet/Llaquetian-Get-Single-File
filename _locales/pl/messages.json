@@ -60,7 +60,7 @@
 		"description": "Command label: 'Custom shortcut #10'"
 	},
 	"menuSavePage": {
-		"message": "Zapisz stronę z SingleFile",
+		"message": "Zapisz stronę z Llaquetian Get Single File",
 		"description": "Menu entry: 'Save page with SingleFile'"
 	},
 	"menuSaveSelectedLinks": {
@@ -184,7 +184,7 @@
 		"description": "Menu entry: 'Auto-save' > Auto-save all tabs'"
 	},
 	"buttonDefaultTooltip": {
-		"message": "Zapisz stronę z SingleFile",
+		"message": "Zapisz stronę z Llaquetian Get Single File",
 		"description": "Button title: 'Save page with SingleFile'"
 	},
 	"buttonBlockedBadge": {
@@ -1108,6 +1108,10 @@
 	"logPanelFrameContents": {
 		"message": "Zawartość ramki",
 		"description": "Label 'Frame contents' in the log panel"
+	},
+	"logPanelConversation": {
+		"message": "Wiadomości ChatGPT",
+		"description": "Number of conversation messages captured so far"
 	},
 	"logPanelEmbeddedImage": {
 		"message": "Osadzony obraz",

@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Conversation capture fixture</title>
+<style>
+	body { margin: 0 }
+	#viewport { overflow-y: auto; height: 420px; overflow-anchor: none }
+	#viewport.reverse { display: flex; flex-direction: column-reverse }
+	#rows { flex: none }
+	.row { height: 160px; box-sizing: border-box }
+	p, h4, pre, table, ol { margin: 0; padding: 0 }
+	img { height: 8px; width: 8px }
+</style>
+<aside>Sidebar-only text</aside>
+<main id="thread">
+	<div id="viewport" data-scroll-root><div id="rows"></div></div>
+	<textarea aria-label="Message">Unsent draft</textarea>
+</main>
+<script>
+	const mode = new URLSearchParams(location.search).get("layout") || "window";
+	const hundreds = mode === "window-500" || mode === "reverse-500";
+	const reverse = mode === "reverse" || mode === "reverse-500";
+	const total = hundreds ? 500 : mode === "long" ? 120 : 24;
+	const isLongAnswer = index => hundreds && (index + 1) % 76 === 42;
+	const offsets = [0];
+	for (let i = 0; i < total; i++) offsets.push(offsets[i] + (isLongAnswer(i) ? 1280 : 160));
+	const viewport = document.getElementById("viewport");
+	let rows = document.getElementById("rows");
+	let oldest = reverse ? (hundreds ? 450 : 12) : 0;
+	let batches = 0;
+	let pendingPrepend, pendingRender;
+	let previousBlob;
+	let maxMounted = 0;
+	let tallest = 0;
+	if (reverse) {
+		viewport.className = "reverse";
+		viewport.setAttribute("data-app-action-timeline-scroll", "");
+		viewport.removeAttribute("data-scroll-root");
+	}
+	if (mode === "transcript") {
+		rows = document.createElement("ol");
+		rows.id = "rows";
+		rows.setAttribute("data-conversation-transcript", "");
+		rows.setAttribute("aria-label", "Conversation");
+		viewport.replaceChildren(rows);
+	}
+	if (mode === "stream") {
+		const stop = document.createElement("button");
+		stop.dataset.testid = "stop-button";
+		stop.textContent = "Stop generating";
+		document.querySelector("main").append(stop);
+	}
+
+	function body(index) {
+		const repeated = [4, 18, 204, 404].includes(index);
+		const text = repeated ? "Repeat this question." : "Message " + (index + 1);
+		let html = "<p>" + text + "</p>";
+		if (isLongAnswer(index)) {
+			for (let p = 1; p <= 60; p++) {
+				html += "<p>Message " + (index + 1) + ", paragraph " + p + " of 60. Keep this line in order.</p>";
+			}
+		}
+		if (index === 7) {
+			html += '<pre><code>let n = 7;\nreturn n;</code></pre>' +
+				'<table><tbody><tr><th>Rating</th><td>five</td></tr></tbody></table>' +
+				'<a href="/reference">Fixture link</a>' +
+				'<img src="/fixture.svg" alt="Fixture image">';
+		}
+		if (index === 15) html += '<img data-ephemeral alt="Generated fixture">';
+		return html;
+	}
+
+	function messageRow(tag, index) {
+		const row = document.createElement(tag);
+		row.className = "row";
+		if (isLongAnswer(index)) row.style.height = (offsets[index + 1] - offsets[index]) + "px";
+		return row;
+	}
+
+	function message(index, hydrated) {
+		const role = index % 2 ? "assistant" : "user";
+		if (mode === "transcript") {
+			const item = messageRow("li", index);
+			item.id = "message-" + index;
+			item.setAttribute("data-message-role", role);
+			item.setAttribute("data-message-complete", "");
+			item.innerHTML = '<h4 data-message-attribution>' + (index % 2 ? "ChatGPT said:" : "You said:") +
+				'</h4><div ' + (index % 2 ? "data-assistant-markdown" : "data-user-message-bubble") + '>' + body(index) + '</div>';
+			return item;
+		}
+		if (reverse) {
+			const unit = messageRow("div", index);
+			unit.setAttribute("data-chatgpt-search-unit-key", "pair-" + (index >> 1) + ":" + (index % 2) + ":" + role);
+			unit.setAttribute("data-chatgpt-search-message-ids", "message-" + index);
+			unit.innerHTML = role === "user" ?
+				'<div data-user-message-bubble="true"><div dir="auto">' + body(index) + '</div></div>' :
+				'<h4 data-conversation-role="assistant">ChatGPT said:</h4><div data-chatgpt-selection-message-id="message-' +
+					index + '"><div data-markdown-text-style>' + body(index) + '</div></div>';
+			return unit;
+		}
+		const turn = messageRow("section", index);
+		turn.dataset.testid = "conversation-turn-" + (index + 1);
+		turn.dataset.turnId = "turn-" + index;
+		turn.dataset.turn = role;
+		if (mode === "hydrate") {
+			turn.innerHTML = '<h4 data-conversation-role="' + role + '">' + (index % 2 ? "ChatGPT said:" : "You said:") +
+				'</h4><div data-message-author-role="' + role + '" data-message-id="message-' + index + '"></div>';
+			if (hydrated) setTimeout(() => {
+				if (turn.isConnected) {
+					turn.lastElementChild.innerHTML = body(index);
+					updateImages();
+					updateStats();
+				}
+			}, 750);
+		} else if (hydrated) {
+			turn.innerHTML = '<div data-message-author-role="' + role + '" data-message-id="message-' + index +
+				'"><div class="markdown">' + body(index) + '</div></div>';
+		}
+		return turn;
+	}
+
+	function spacer(height) {
+		const element = document.createElement("div");
+		element.style.height = height + "px";
+		return element;
+	}
+
+	function render() {
+		// Coordinates in the complete timeline stay stable when older batches are prepended.
+		const top = reverse ? offsets[total] - viewport.clientHeight + viewport.scrollTop : viewport.scrollTop;
+		const after = offsets.findIndex(y => y >= top + viewport.clientHeight);
+		let first = Math.max(oldest, offsets.findIndex(y => y > top) - 2);
+		let last = after < 0 ? total : Math.min(total, after + 1);
+		if (reverse) {
+			first -= first % 2;
+			last = Math.min(total, last + last % 2);
+		}
+		const nodes = [];
+		if (mode === "shells" || mode === "hydrate") {
+			for (let i = 0; i < total; i++) nodes.push(message(i, i >= first && i < last));
+		} else {
+			nodes.push(spacer(offsets[first] - offsets[oldest]));
+			for (let i = first; i < last; i++) {
+				if (mode === "gap" && i === 9) {
+					nodes.push(spacer(offsets[i + 1] - offsets[i]));
+				} else if (reverse) {
+					const pair = document.createElement("div");
+					pair.setAttribute("data-turn-key", "pair-" + (i >> 1));
+					pair.append(message(i, true), message(++i, true));
+					nodes.push(pair);
+				} else {
+					nodes.push(message(i, true));
+				}
+			}
+			nodes.push(spacer(offsets[total] - offsets[last]));
+		}
+		rows.replaceChildren(...nodes);
+		if (previousBlob) URL.revokeObjectURL(previousBlob);
+		updateImages();
+		updateStats();
+		if (reverse && oldest && top - offsets[oldest] < 2 && !pendingPrepend) {
+			pendingPrepend = setTimeout(() => {
+				const offset = viewport.scrollTop;
+				oldest -= hundreds ? 50 : 6;
+				batches++;
+				pendingPrepend = null;
+				render();
+				viewport.scrollTop = offset;
+			}, hundreds ? [1250, 2800, 4500][batches % 3] : 1800);
+		}
+	}
+
+	function updateStats() {
+		const mounted = rows.querySelectorAll(".row:has(p)");
+		maxMounted = Math.max(maxMounted, mounted.length);
+		for (const row of mounted) tallest = Math.max(tallest, row.offsetHeight);
+		document.documentElement.dataset.maxMounted = maxMounted;
+		document.documentElement.dataset.oldest = oldest;
+		document.documentElement.dataset.batches = batches;
+		document.documentElement.dataset.tallest = tallest;
+	}
+
+	function updateImages() {
+		const image = rows.querySelector("img[data-ephemeral]:not([src])");
+		if (image) {
+			previousBlob = URL.createObjectURL(new Blob(
+				['<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><circle r="6"/></svg>'],
+				{ type: "image/svg+xml" }
+			));
+			image.src = previousBlob;
+		}
+	}
+
+	rows.style.height = (offsets[total] - offsets[oldest]) + "px";
+	render();
+	rows.style.height = "";
+	viewport.scrollTop = reverse ? -350 : hundreds ? offsets[250] + 73 : 1500;
+	render();
+	viewport.addEventListener("scroll", () => {
+		clearTimeout(pendingRender);
+		pendingRender = setTimeout(render, 70);
+	});
+</script>
+</html>

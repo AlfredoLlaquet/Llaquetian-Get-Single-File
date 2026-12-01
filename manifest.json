@@ -1,7 +1,7 @@
 {
-	"name": "SingleFile",
-	"author": "Gildas Lormeau",
-	"homepage_url": "https://www.getsinglefile.com",
+	"name": "Llaquetian Get Single File",
+	"author": "Gildas Lormeau (SingleFile), Alfredo Llaquet-Alsina (Firefox fork)",
+	"homepage_url": "https://github.com/AlfredoLlaquet/Llaquetian-Get-Single-File",
 	"icons": {
 		"16": "src/ui/resources/icon_16.png",
 		"32": "src/ui/resources/icon_32.png",
@@ -9,7 +9,7 @@
 		"64": "src/ui/resources/icon_64.png",
 		"128": "src/ui/resources/icon_128.png"
 	},
-	"version": "1.43.0",
+	"version": "1.43.0.1",
 	"description": "__MSG_extensionDescription__",
 	"content_scripts": [
 		{
@@ -58,7 +58,7 @@
 	},
 	"sidebar_action": {
 		"browser_style": true,
-		"default_title": "SingleFile",
+		"default_title": "Llaquetian Get Single File",
 		"default_panel": "src/ui/pages/panel.html",
 		"default_icon": "src/ui/resources/icon_128.png",
 		"open_at_install": false
@@ -80,16 +80,9 @@
 	},
 	"commands": {
 		"save-selected-tabs": {
-			"suggested_key": {
-				"default": "Ctrl+Shift+Y",
-				"linux": "Ctrl+Alt+S"
-			},
 			"description": "__MSG_commandSaveSelectedTabs__"
 		},
 		"save-all-tabs": {
-			"suggested_key": {
-				"default": "Ctrl+Shift+U"
-			},
 			"description": "__MSG_commandSaveAllTabs__"
 		},
 		"save-entire-tabs": {
@@ -162,7 +155,7 @@
 	],
 	"browser_specific_settings": {
 		"gecko": {
-			"id": "{531906d3-e22f-4a6c-a102-8057b88a1a63}"
+			"id": "llaquetian-get-single-file@extensions.thecrumbs.org"
 		},
 		"gecko_android": {}
 	},

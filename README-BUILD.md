@@ -1,13 +1,24 @@
-# Building the extension
+# Building Llaquetian Get Single File for Firefox
 
-Requirements: Node.js 26 (includes npm) and the `zip` command.
+This fork of Gildas Lormeau’s SingleFile was modified on December 1, 2026. Its Firefox add-on ID is `llaquetian-get-single-file@extensions.thecrumbs.org`. Firefox assigns it separate settings and a separate entry in the Add-ons Manager. The fork leaves its keyboard shortcuts unassigned so the original add-on can keep its bindings in either installation order. Firefox’s **Manage Extension Shortcuts** page can assign shortcuts to the fork. The source and Firefox packages include the GNU Affero General Public License, the upstream credits, and the fork’s modification notice. The extension and its changes use AGPL-3.0-or-later. [README.md](README.md) explains the Firefox capture command. [LICENSE](LICENSE) and [the third-party notices](THIRD_PARTY_NOTICES.txt) contain the applicable terms and attributions.
 
-Run:
+## Load a checkout
 
-    ./build-extension.sh
+The repository includes the Firefox runtime in `lib/`. In desktop Firefox, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `manifest.json` from the repository root. Firefox keeps this temporary installation until it restarts.
 
-The script runs `npm ci`, builds the `lib` folder with rollup, and produces `singlefile-extension-firefox.zip`.
+## Build the packages
 
-## Difference with the published package
+Use Node.js 26 with npm, Bash, and the `zip` command. Run this command from the source directory.
 
-The published package differs from this build by one string. The Woleet API key is injected at packaging time. This source contains the placeholder `WOLEET_API_KEY_PLACEHOLDER` in `src/lib/woleet/woleet.js`. The same placeholder appears in the bundled file `lib/single-file-extension-background.js`. Everything else is byte-identical.
+```sh
+./build-extension.sh --keyless
+```
+
+The script installs the dependencies pinned in `package-lock.json`, rebuilds `lib/` with Rollup, and creates two archives.
+
+| File | Contents |
+| --- | --- |
+| `singlefile-extension-firefox.zip` | Unsigned Firefox test package. Select this ZIP directly in **Load Temporary Add-on**. |
+| `singlefile-extension-source.zip` | Corresponding extension sources, the pinned `single-file-core` source, build scripts, dependency lock, tests, and license notices. |
+
+After editing `src/`, run the build again and reload the add-on in `about:debugging`. The `--keyless` build keeps SingleFile’s public Woleet placeholder in both archives. The upstream publishing workflow runs the same script without arguments. In that mode, a supplied `WOLEET_API_KEY` or `.woleet-key` is injected only into the packaged extension.
