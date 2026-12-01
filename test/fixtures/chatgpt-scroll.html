@@ -10,6 +10,7 @@
 	.row { height: 160px; box-sizing: border-box }
 	p, h4, pre, table, ol { margin: 0; padding: 0 }
 	img { height: 8px; width: 8px }
+	.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>
 <aside>Sidebar-only text</aside>
 <main id="thread">
@@ -20,7 +21,7 @@
 	const mode = new URLSearchParams(location.search).get("layout") || "window";
 	const hundreds = mode === "window-500" || mode === "reverse-500";
 	const reverse = mode === "reverse" || mode === "reverse-500";
-	const total = hundreds ? 500 : mode === "long" ? 120 : 24;
+	const total = hundreds ? 500 : mode === "long" ? 120 : mode === "mixed" ? 72 : 24;
 	const isLongAnswer = index => hundreds && (index + 1) % 76 === 42;
 	const offsets = [0];
 	for (let i = 0; i < total; i++) offsets.push(offsets[i] + (isLongAnswer(i) ? 1280 : 160));
@@ -50,6 +51,11 @@
 		stop.textContent = "Stop generating";
 		document.querySelector("main").append(stop);
 	}
+	if (mode === "selection" || mode === "frame") {
+		document.querySelector("main").insertAdjacentHTML("beforebegin",
+			'<p id="selection-target">Selected <strong>rich phrase</strong> only</p>' +
+			'<iframe title="Fixture frame" src="/nested-frame"></iframe>');
+	}
 
 	function body(index) {
 		const repeated = [4, 18, 204, 404].includes(index);
@@ -78,6 +84,7 @@
 	}
 
 	function message(index, hydrated) {
+		if (mode === "no-messages") return spacer(offsets[index + 1] - offsets[index]);
 		const role = index % 2 ? "assistant" : "user";
 		if (mode === "transcript") {
 			const item = messageRow("li", index);
@@ -102,7 +109,46 @@
 		turn.dataset.testid = "conversation-turn-" + (index + 1);
 		turn.dataset.turnId = "turn-" + index;
 		turn.dataset.turn = role;
-		if (mode === "hydrate") {
+		if (mode === "disclosure" && index === 9) {
+			turn.innerHTML = '<h4 class="sr-only" data-conversation-role="assistant">ChatGPT said:</h4>' +
+				'<div data-conversation-screenshot-content><div data-streaming-response-group>' +
+				'<div data-item-anchor data-dimension data-clip><button type="button" aria-expanded="false">' +
+				'<span>Show fixture details</span><svg aria-hidden="true" width="12" height="12"><circle r="4"/></svg>' +
+				'</button></div></div></div>';
+		} else if ((mode === "accessories" && index === 9) || (mode === "mixed" && index % 16 === 9)) {
+			// A finished turn can group authored blocks with unrelated, perpetually busy controls.
+			turn.innerHTML = '<div data-message-author-role="assistant" data-message-id="message-' + index + '-a">' + body(index) + '</div>' +
+				'<div data-message-author-role="assistant" data-message-id="message-' + index + '-b"><p>Second authored block</p></div>' +
+				'<button aria-label="Copy response"><span aria-busy="true"></span><span aria-busy="true"></span>' +
+				'<span aria-busy="true"></span></button>';
+		} else if (mode === "accessories" && index === 15) {
+			// Some responses put all their markdown and images outside an author-role wrapper.
+			turn.innerHTML = '<div data-conversation-screenshot-content><div data-streaming-response-group>' +
+				'<div class="markdown" data-markdown-text-style>' + body(index) + '</div></div></div>';
+		} else if ((mode === "empty" && index === 9) || (mode === "mixed" && index >= 11 && index % 8 === 3)) {
+			turn.innerHTML = '<div data-message-author-role="assistant" data-message-id="message-' + index + '"></div>';
+		} else if (mode === "tool" && index === 9) {
+			turn.dataset.turn = "tool";
+			turn.innerHTML = '<div data-message-author-role="tool"><button aria-label="Copy">Tool control only</button></div>';
+		} else if (mode === "anonymous" && index === 9) {
+			// Real text from a row with neither a stable message identifier nor a speaker label.
+			turn.removeAttribute("data-testid");
+			turn.removeAttribute("data-turn-id");
+			turn.removeAttribute("data-turn");
+			turn.setAttribute("data-content-search-unit-key", "");
+			turn.innerHTML = '<div class="markdown">' + body(index) + '</div>';
+		} else if ((mode === "busy" || mode === "incomplete" || mode === "completing") && index === 9) {
+			if (mode === "busy") turn.setAttribute("aria-busy", "true");
+			else turn.setAttribute("data-message-complete", "false");
+			turn.innerHTML = '<div data-message-author-role="assistant" data-message-id="message-9">' +
+				(mode === "completing" ? "<p>Temporary answer before hydration</p>" : body(index)) + '</div>';
+			if (mode === "completing") setTimeout(() => {
+				if (turn.isConnected) {
+					turn.firstElementChild.innerHTML = body(index);
+					turn.setAttribute("data-message-complete", "true");
+				}
+			}, 1100);
+		} else if (mode === "hydrate") {
 			turn.innerHTML = '<h4 data-conversation-role="' + role + '">' + (index % 2 ? "ChatGPT said:" : "You said:") +
 				'</h4><div data-message-author-role="' + role + '" data-message-id="message-' + index + '"></div>';
 			if (hydrated) setTimeout(() => {
@@ -141,7 +187,7 @@
 		} else {
 			nodes.push(spacer(offsets[first] - offsets[oldest]));
 			for (let i = first; i < last; i++) {
-				if (mode === "gap" && i === 9) {
+				if ((mode === "gap" && i === 9) || (mode === "mixed" && i === 46)) {
 					nodes.push(spacer(offsets[i + 1] - offsets[i]));
 				} else if (reverse) {
 					const pair = document.createElement("div");

@@ -21,4 +21,6 @@ The script installs the dependencies pinned in `package-lock.json`, rebuilds `li
 | `singlefile-extension-firefox.zip` | Unsigned Firefox test package. Select this ZIP directly in **Load Temporary Add-on**. |
 | `singlefile-extension-source.zip` | Corresponding extension sources, the pinned `single-file-core` source, build scripts, dependency lock, tests, and license notices. |
 
-After editing `src/`, run the build again and reload the add-on in `about:debugging`. The `--keyless` build keeps SingleFile’s public Woleet placeholder in both archives. The upstream publishing workflow runs the same script without arguments. In that mode, a supplied `WOLEET_API_KEY` or `.woleet-key` is injected only into the packaged extension.
+After editing `src/`, run the build again. If Firefox loaded the checkout's `manifest.json`, click **Reload** on the fork in `about:debugging`. If it loaded a ZIP, use **Load Temporary Add-on** and select the newly built Firefox ZIP. Refresh any open test conversation to pick up the new content scripts. [Update in Firefox](README.md#update-in-firefox).
+
+The `--keyless` build keeps SingleFile’s public Woleet placeholder in both archives. The inherited publishing workflow runs the same script without arguments. In that mode, a supplied `WOLEET_API_KEY` or `.woleet-key` is injected only into the packaged extension.

@@ -2,6 +2,8 @@
 // Llaquetian Get Single File, 2026-12-01.
 /* global document, URL */
 
+import { newArchive, snapshot } from "./chatgpt-appearance.js";
+
 const TIMELINE = "[data-app-action-timeline-scroll]";
 const UNITS = [
 	"[data-content-search-unit-key]", "[data-chatgpt-search-unit-key]", "[data-chatgpt-search-message-ids]",
@@ -12,10 +14,11 @@ const STREAMING = [
 	"[data-testid='stop-button']", "[data-testid='stop-generating-button']", "[data-talvt-turn-state='streaming']",
 	"[data-message-streaming='true']", "[data-is-streaming='true']"
 ].join(",");
-const MEDIA = "img[src],img[srcset],picture,video,audio,math,svg,canvas";
 const EDGE_WAIT = 8500; // Older history can arrive in batches several seconds apart, without a loading marker.
 const READY_WAIT = 15000;
+const REPEATED_EMPTY_WAIT = 4500;
 const MAX_DURATION = 60 * 60 * 1000;
+const UNFINISHED = "[aria-busy='true'],[data-message-complete='false'],[data-is-streaming='true'],[data-message-streaming='true'],[data-talvt-turn-state='streaming']";
 
 export function isChatGPTConversation(value, doc) {
 	try {
@@ -28,7 +31,7 @@ export function isChatGPTConversation(value, doc) {
 		}
 		if (doc && /^\/(?:g\/[^/]+\/?)?$/.test(url.pathname)) {
 			const root = conversationRoot(doc);
-			return root != doc.body && getNodes(root).some(node => node.matches(UNITS) && isDisplayed(node) && describe(node).key);
+			return root != doc.body && getNodes(root).some(node => node.matches(UNITS) && isDisplayed(node) && (describe(node).key || node.textContent.trim()));
 		}
 		return false;
 	} catch {
@@ -51,13 +54,14 @@ function conversationRoot(doc) {
 
 function getNodes(root) {
 	if (root.matches("ol[data-conversation-transcript]")) {
-		return Array.from(root.children).filter(node => node.matches("li[data-message-role]"));
+		return Array.from(root.children).filter(node => node.matches("li") && (node.matches(UNITS) || node.querySelector(UNITS)));
 	}
 	const units = Array.from(root.querySelectorAll(UNITS)).filter(node =>
 		!node.parentElement.closest(UNITS) && !node.closest("aside,nav,form,dialog,[role='navigation'],[role='dialog']"));
 	// A virtualizer can reserve a turn before it inserts the prompt or answer units.
 	for (const shell of root.querySelectorAll("[data-turn-key]")) {
-		if (!shell.querySelector(UNITS)) {
+		if (!shell.matches(UNITS) && !shell.parentElement.closest(UNITS) && !shell.querySelector(UNITS) &&
+			!shell.closest("aside,nav,form,dialog,[role='navigation'],[role='dialog']")) {
 			units.push(shell);
 		}
 	}
@@ -69,21 +73,22 @@ function describe(node) {
 	const nested = name => attr(name) || node.querySelector("[" + name + "]")?.getAttribute(name);
 	const unitKey = attr("data-content-search-unit-key") || attr("data-chatgpt-search-unit-key");
 	const turnKey = node.closest("[data-turn-key]")?.getAttribute("data-turn-key");
-	const role = attr("data-turn") || attr("data-message-role") || nested("data-message-author-role") ||
-		unitKey?.split(":").pop() || nested("data-conversation-role") || (node.matches("[data-user-message-bubble]") ? "user" : undefined) ||
+	const keyRole = unitKey?.split(":").pop();
+	const role = attr("data-turn") || attr("data-message-role") || nested("data-message-author-role") || nested("data-conversation-role") ||
+		(["user", "assistant", "tool", "system", "developer"].includes(keyRole) && keyRole) || (node.matches("[data-user-message-bubble]") ? "user" : undefined) ||
 		(node.matches("[data-response-body],[data-assistant-markdown]") || node.querySelector("[data-testid='generated-image-gallery']") ? "assistant" : "message");
 	const match = /^conversation-turn-(\d+)$/.exec(attr("data-testid"));
 	const ordinal = match ? Number(match[1]) : undefined;
 	const ids = nested("data-chatgpt-search-message-ids");
-	const messageId = attr("data-turn-id") || nested("data-message-id") || ids?.split(/[\s,;"[\]]+/).find(Boolean) ||
-		nested("data-chatgpt-selection-message-id") ||
-		(node.matches("li[data-message-role]") && node.id);
-	const identities = [messageId, role == "user" && turnKey, unitKey].filter(id => id && !id.startsWith("fallback-turn-"));
+	const identities = [attr("data-turn-id"), nested("data-message-id"), ids?.split(/[\s,;"[\]]+/).find(Boolean),
+		nested("data-chatgpt-selection-message-id"), node.matches("li[data-message-role]") && node.id,
+		(role == "user" || node.hasAttribute("data-turn-key")) && turnKey, unitKey].filter(id => id && !id.startsWith("fallback-turn-"));
 	const aliases = identities.map(id => role + ":" + id);
 	if (ordinal !== undefined) {
 		aliases.unshift("turn:" + ordinal);
 	}
-	return { node, role, aliases, key: aliases[0], ordinal, identity: identities[0], testId: match?.[0] };
+	return { node, role, aliases, key: aliases[0], ordinal, identity: identities[0], turnId: attr("data-turn-id"),
+		messageId: nested("data-message-id"), turnKey, testId: match?.[0] };
 }
 
 function getScroller(doc, root, first) {
@@ -114,7 +119,62 @@ function scrollView(doc, element) {
 	};
 }
 
-function visibleEntries(root, view, knownKeys) {
+// A row can initially lack every ID, or gain one after hydration. Reconcile such rows only
+// at the same place in the transcript or relative to an identified neighbor. Identical
+// prompts at different positions must remain separate, even when the virtualizer reuses a node.
+function rowIdentities() {
+	const known = new Map(), byNeighbor = new Map(), byNode = new WeakMap(), anonymous = [];
+	let serial = 0;
+	return entries => {
+		const used = new Set();
+		const reserved = new Set(entries.flatMap(entry => entry.aliases.map(alias => known.get(alias)?.key)).filter(Boolean));
+		for (let i = 0; i < entries.length; i++) {
+			const entry = entries[i];
+			const matches = new Set(entry.aliases.map(alias => known.get(alias)).filter(Boolean));
+			if (matches.size > 1) {
+				entry.conflict = true;
+				continue;
+			}
+			let slot = matches.values().next().value;
+			const neighbors = [];
+			for (const direction of [-1, 1]) {
+				for (let j = i + direction; j >= 0 && j < entries.length; j += direction) {
+					const anchor = entries[j].aliases[0];
+					if (anchor) {
+						neighbors.push(JSON.stringify([anchor, i - j, entry.role]));
+						break;
+					}
+				}
+			}
+			if (!slot) {
+				const signature = entry.node.textContent.trim().slice(0, 256);
+				const fits = other => other && !used.has(other.key) && !reserved.has(other.key) && other.role == entry.role &&
+					(!entry.key || !other.identified) && (signature.startsWith(other.signature) || other.signature.startsWith(signature));
+				const local = byNode.get(entry.node);
+				slot = fits(local) && Math.abs(entry.position - local.position) <= 2 ? local :
+					neighbors.map(alias => byNeighbor.get(alias)).find(fits) ||
+					anonymous.find(other => fits(other) && Math.abs(entry.position - other.position) <= 2);
+				if (!slot) {
+					slot = { key: entry.key || "observed@" + ++serial, role: entry.role };
+					if (!entry.key) {
+						anonymous.push(slot);
+					}
+				}
+				slot.signature = signature;
+			}
+			slot.identified ||= !!entry.aliases.length;
+			slot.position = entry.position;
+			entry.key = slot.key;
+			used.add(slot.key);
+			byNode.set(entry.node, slot);
+			entry.aliases.forEach(alias => known.set(alias, slot));
+			neighbors.forEach(alias => byNeighbor.set(alias, slot));
+		}
+		return entries;
+	};
+}
+
+function visibleEntries(root, view) {
 	const top = view.top, size = view.size, margin = size / 4;
 	const entries = [];
 	for (const node of getNodes(root)) {
@@ -124,263 +184,238 @@ function visibleEntries(root, view, knownKeys) {
 		const rect = node.getBoundingClientRect();
 		const offset = rect.top - top;
 		if (rect.bottom >= top - margin && offset <= size + margin) {
-			const entry = describe(node);
-			// A user bubble and its enclosing search unit can be two projections of the same message.
-			const known = new Set(entry.aliases.map(alias => knownKeys.get(alias)).filter(Boolean));
-			if (known.size > 1) {
-				throw new Error("ChatGPT changed message identities during capture. The archive was stopped.");
-			}
-			entry.key = known.values().next().value || entry.key;
-			entry.aliases.forEach(alias => knownKeys.set(alias, entry.key));
-			entries.push({ ...entry, offset, onScreen: rect.bottom > top && offset < size });
+			entries.push({ ...describe(node), offset, position: view.position + offset, onScreen: rect.bottom > top && offset < size });
 		}
 	}
 	return entries.sort((a, b) => a.offset - b.offset);
 }
 
-const DISCARD = [
-	"script", "style", "link", "meta", "base", "template", "noscript", "object", "embed", "iframe", "frame",
-	"input", "select", "textarea", "animate", "set", "animateMotion", "animateTransform", "[hidden]", "[inert]", "[role='toolbar']", "[role='progressbar']",
-	"[data-message-content-controls]", "[data-message-attribution]", ":is(h1,h2,h3,h4,h5,h6)[data-conversation-role]", ".sr-only",
-	"button[data-testid$='turn-action-button']", "button[aria-label^='Copy ' i]", "button[aria-label='Copy' i]",
-	"button[aria-label^='Regenerate' i]", "button[aria-label^='Edit message' i]", "button[aria-label^='Share prompt' i]",
-	"button[aria-label^='Good response' i]", "button[aria-label^='Bad response' i]", "button[aria-label^='Read aloud' i]"
-].join(",");
-
-function allowedLink(value, base, isImage) {
-	try {
-		const protocol = new URL(value, base).protocol;
-		return ["https:", "http:", "mailto:", "tel:", "ftp:"].includes(protocol) ||
-			(isImage && (protocol == "blob:" || (protocol == "data:" && /^data:image\//i.test(value.trim()))));
-	} catch {
-		return false;
+// Each pair of neighboring messages supplies an ordering constraint. Pinned distant rows
+// can appear before intermediate rows. Prefer known ordinals over guessed screen position.
+function orderedMessages(records, ordinals, warn) {
+	const numbered = Array.from(ordinals).sort((a, b) => a - b);
+	const gaps = [];
+	if (numbered[0] > 1) {
+		gaps.push([1, numbered[0] - 1]);
 	}
-}
-
-async function inlineBlob(url, doc, image, signal) {
-	try {
-		const response = await doc.defaultView.fetch(url, { signal });
-		if (!response.ok) {
-			throw new Error("Image is unavailable");
-		}
-		const blob = await response.blob();
-		return await new Promise((resolve, reject) => {
-			const reader = new doc.defaultView.FileReader();
-			reader.onload = () => resolve(reader.result);
-			reader.onerror = () => reject(reader.error);
-			reader.readAsDataURL(blob);
-		});
-	} catch {
-		signal?.throwIfAborted();
-		// In Firefox a content script can sometimes draw a same-origin image even when it cannot read its blob.
-		const canvas = doc.createElement("canvas");
-		canvas.width = image.naturalWidth;
-		canvas.height = image.naturalHeight;
-		if (canvas.width && canvas.height) {
-			try {
-				canvas.getContext("2d").drawImage(image, 0, 0);
-				return canvas.toDataURL();
-			} catch { /* SingleFile can still try to resolve the original URL. */ }
-		}
-		return url;
-	}
-}
-
-async function snapshot(entry, archive, blobs, signal) {
-	const node = entry.node;
-	const clone = archive.importNode(node, true);
-	const liveImages = node.querySelectorAll("img");
-	await Promise.all(Array.from(clone.querySelectorAll("img"), async (image, i) => {
-		const live = liveImages[i];
-		const url = live.currentSrc || live.getAttribute("data-src") || live.src;
-		if (url) {
-			if (url.startsWith("blob:")) {
-				if (!blobs.has(url)) {
-					blobs.set(url, inlineBlob(url, node.ownerDocument, live, signal));
-				}
-				image.setAttribute("src", await blobs.get(url));
-			} else {
-				image.setAttribute("src", url);
-			}
-			image.removeAttribute("srcset");
-			image.closest("picture")?.querySelectorAll("source").forEach(source => source.remove());
-			image.removeAttribute("loading");
-		}
-	}));
-	const canvases = node.querySelectorAll("canvas");
-	Array.from(clone.querySelectorAll("canvas")).forEach((canvas, i) => {
-		try {
-			const image = archive.createElement("img");
-			image.src = canvases[i].toDataURL();
-			image.alt = canvas.getAttribute("aria-label") || "Canvas";
-			canvas.replaceWith(image);
-		} catch { /* Preserve any fallback content supplied by the page. */ }
-	});
-	clone.querySelectorAll(DISCARD).forEach(element => element.remove());
-	for (const katex of clone.querySelectorAll(".katex")) {
-		if (katex.querySelector("math")) {
-			katex.querySelector(".katex-html")?.remove();
+	for (let i = 1; i < numbered.length; i++) {
+		if (numbered[i] > numbered[i - 1] + 1) {
+			gaps.push([numbered[i - 1] + 1, numbered[i] - 1]);
 		}
 	}
-	for (const hidden of clone.querySelectorAll("[aria-hidden='true']")) {
-		const content = "math,img,canvas,video,audio,svg[aria-label],svg[role='img']";
-		if (!hidden.matches(content) && !hidden.querySelector(content) && !hidden.closest(".katex")) {
-			hidden.remove();
-		}
+	if (gaps.length) {
+		const examples = gaps.slice(0, 5).map(([first, last]) => first == last ? first : first + "–" + last);
+		warn("numbered", "ChatGPT did not display some numbered turns (" + examples.join(", ") + (gaps.length > 5 ? ", …" : "") + "). The archive includes the turns it displayed.");
 	}
-	for (const element of clone.querySelectorAll("*")) {
-		for (const attribute of Array.from(element.attributes)) {
-			const name = attribute.name.toLowerCase();
-			if (name.startsWith("on") || ["autofocus", "autoplay", "contenteditable", "formaction", "srcdoc"].includes(name) ||
-				((name == "href" || name == "xlink:href") && !allowedLink(attribute.value, node.ownerDocument.baseURI, element.localName == "image"))) {
-				element.removeAttribute(attribute.name);
-			}
-		}
+	const values = Array.from(records.values());
+	const byOrdinal = values.filter(record => record.ordinal !== undefined).sort((a, b) => a.ordinal - b.ordinal);
+	if (byOrdinal.length == values.length) {
+		return byOrdinal;
 	}
-	for (const interactive of clone.querySelectorAll("button,[role='button'],form")) {
-		if (interactive.textContent.trim() || interactive.querySelector("img,math,video,audio,canvas,svg[role='img']")) {
-			interactive.replaceWith(...interactive.childNodes);
-		} else {
-			interactive.remove();
-		}
-	}
-	const textLength = clone.textContent.trim().length, mediaCount = clone.querySelectorAll(MEDIA).length;
-	if (!textLength && !mediaCount) {
-		return;
-	}
-	const article = archive.createElement("article");
-	article.setAttribute("data-message-author-role", entry.role);
-	if (entry.testId) {
-		article.setAttribute("data-testid", entry.testId);
-	}
-	if (entry.identity) {
-		article.setAttribute("data-message-id", entry.identity);
-	}
-	const heading = archive.createElement("h2");
-	heading.textContent = { user: "You", assistant: "ChatGPT" }[entry.role] || entry.role;
-	const body = archive.createElement("div");
-	body.className = "message-body";
-	body.append(...clone.childNodes);
-	article.append(heading, body);
-	return { article, textLength, mediaCount };
-}
-
-function newArchive(doc) {
-	const archive = doc.implementation.createHTMLDocument(doc.title || "ChatGPT conversation");
-	archive.documentElement.lang = doc.documentElement.lang || "en";
-	const base = archive.createElement("base");
-	base.href = doc.baseURI;
-	const charset = archive.createElement("meta");
-	charset.setAttribute("charset", "utf-8");
-	const style = archive.createElement("style");
-	style.textContent = `
-		:root { color-scheme: light dark; font: 16px/1.55 system-ui, sans-serif }
-		body { max-width: 54rem; margin: 0 auto; padding: 1.5rem; overflow-wrap: anywhere }
-		h1 { font-size: 1.6rem } article { padding: 1rem 0; border-top: 1px solid GrayText }
-		article > h2 { font-size: 1rem; margin: 0 0 .6rem }
-		article[data-message-author-role="user"] .message-body, .whitespace-pre-wrap { white-space: pre-wrap }
-		img, video, svg { max-width: 100%; height: auto } pre { padding: .8rem; overflow: auto; white-space: pre }
-		pre, code { font-family: ui-monospace, monospace } table { border-collapse: collapse }
-		th, td { padding: .3rem .6rem; border: 1px solid GrayText }
-		blockquote { margin-inline: 0; padding-inline-start: 1rem; border-inline-start: .2rem solid GrayText }
-	`;
-	archive.head.prepend(charset, base);
-	archive.head.append(style);
-	const heading = archive.createElement("h1");
-	heading.textContent = archive.title;
-	archive.body.append(heading);
-	return archive;
-}
-
-// Each pair of neighboring messages seen together supplies an ordering constraint.
-// Pinned distant rows may appear before the scroll reaches the intermediate rows.
-function orderedMessages(records) {
-	const numbered = Array.from(records.values()).filter(record => record.ordinal !== undefined).sort((a, b) => a.ordinal - b.ordinal);
-	for (let i = 0; i < numbered.length; i++) {
-		if (i ? numbered[i].ordinal != numbered[i - 1].ordinal + 1 : numbered[i].ordinal > 1) {
-			throw new Error("ChatGPT did not render all numbered conversation turns. The archive was stopped.");
-		}
-		if (i) {
-			numbered[i - 1].next.add(numbered[i].key);
-		}
+	for (let i = 1; i < byOrdinal.length; i++) {
+		byOrdinal[i - 1].next.add(byOrdinal[i].key);
 	}
 	const incoming = new Map(Array.from(records.keys(), key => [key, 0]));
-	for (const { next } of records.values()) {
+	for (const { next } of values) {
 		for (const key of next) {
 			incoming.set(key, incoming.get(key) + 1);
 		}
 	}
-	const ready = Array.from(records.keys()).filter(key => !incoming.get(key));
+	const remaining = new Set(values);
+	const ready = values.filter(record => !incoming.get(record.key));
 	const ordered = [];
-	while (ready.length == 1) {
-		const record = records.get(ready.pop());
-		ordered.push(record.article);
+	while (remaining.size) {
+		if (ready.length != 1) {
+			warn("order", "ChatGPT did not show enough overlapping messages to confirm their entire order. The archive uses their displayed positions where needed.");
+			if (!ready.length) {
+				ready.push(Array.from(remaining).reduce((a, b) => a.position <= b.position ? a : b));
+			} else {
+				ready.sort((a, b) => b.position - a.position);
+			}
+		}
+		const record = ready.pop();
+		remaining.delete(record);
+		ordered.push(record);
 		for (const key of record.next) {
 			const count = incoming.get(key) - 1;
 			incoming.set(key, count);
-			if (!count) {
-				ready.push(key);
+			if (!count && remaining.has(records.get(key))) {
+				ready.push(records.get(key));
 			}
 		}
-	}
-	if (!ordered.length || ordered.length != records.size) {
-		throw new Error("ChatGPT did not show enough overlapping messages to verify their order. The archive was stopped.");
 	}
 	return ordered;
 }
 
-export async function collectChatGPTConversation({ doc = document, signal, onProgress } = {}) {
-	const url = new URL(doc.location.href), win = doc.defaultView, started = Date.now();
+class CaptureInterrupted extends Error {}
+
+function appendWarnings(archive, warnings) {
+	if (warnings.length) {
+		const footer = archive.createElement("footer");
+		footer.setAttribute("data-capture-warnings", "");
+		footer.setAttribute("aria-label", "Capture notes");
+		footer.style.cssText = "max-width:50rem;margin:2rem auto 1rem;padding:1rem;border-block-start:1px solid currentColor;font-size:.875rem";
+		const heading = archive.createElement("h2");
+		heading.textContent = "Capture notes";
+		heading.style.cssText = "margin:0;font-size:1em";
+		const list = archive.createElement("ul");
+		for (const message of warnings) {
+			const item = archive.createElement("li");
+			item.textContent = message;
+			list.append(item);
+		}
+		footer.append(heading, list);
+		archive.body.append(footer);
+	}
+}
+
+function unfinishedMessage(node) {
+	if (node.matches(UNFINISHED)) {
+		return true;
+	}
+	// ChatGPT also puts aria-busy on icons in feedback buttons. Only a message
+	// or its content container can declare that an otherwise readable turn is unfinished.
+	return Array.from(node.querySelectorAll(UNFINISHED)).some(element => element.matches(
+		"[data-message-author-role],[data-message-role],[data-response-body],[data-assistant-markdown],[data-user-message-bubble],[data-turn]"
+	) && !element.closest("button,[role='button'],[role='toolbar'],[data-message-content-controls]") && isDisplayed(element));
+}
+
+// If an unusual rendered element cannot be copied, retain any readable text safely.
+// The failed visual snapshot must not discard the other messages in the conversation.
+function plainSnapshot(entry, archive) {
+	const doc = entry.node.ownerDocument;
+	const omit = "script,style,noscript,template,button,form,nav,aside,[role='button'],[role='toolbar'],[role='progressbar'],[hidden],[inert],[aria-hidden='true'],.sr-only,[data-message-attribution],[data-message-content-controls]";
+	const walker = doc.createTreeWalker(entry.node, doc.defaultView.NodeFilter.SHOW_TEXT);
+	const range = doc.createRange();
+	let text = "", group;
+	for (let source = walker.nextNode(); source; source = walker.nextNode()) {
+		const parent = source.parentElement;
+		range.selectNodeContents(source);
+		if (!parent.closest(omit) && range.getClientRects().length && doc.defaultView.getComputedStyle(parent).visibility == "visible") {
+			const block = parent.closest("p,div,li,pre,h1,h2,h3,h4,h5,h6,blockquote,tr");
+			text += (text && block != group ? "\n" : "") + source.data;
+			group = block;
+		}
+	}
+	text = text.trim();
+	if (text) {
+		const article = archive.createElement("article");
+		article.setAttribute("data-message-author-role", entry.role);
+		article.setAttribute("aria-label", { user: "You", assistant: "ChatGPT" }[entry.role] || entry.role);
+		if (entry.testId) {
+			article.setAttribute("data-testid", entry.testId);
+		}
+		if (entry.identity) {
+			article.setAttribute("data-message-id", entry.identity);
+		}
+		article.style.whiteSpace = "pre-wrap";
+		article.textContent = text;
+		return { article, textLength: text.length, mediaCount: 0, plainText: true };
+	}
+}
+
+export async function collectChatGPTConversation({ doc = document, signal, onProgress, onPhase, onWarning, waitIfPaused } = {}) {
+	const url = new URL(doc.location.href), win = doc.defaultView;
+	const wallTime = () => win.performance.now();
+	let pausedTime = 0, lastMutation = 0, phase;
+	const now = () => wallTime() - pausedTime;
+	const started = now();
 	const wait = ms => new Promise(resolve => win.setTimeout(resolve, ms));
-	let root, view, conversationId, lastMutation = 0;
+	const warnings = new Map(), announced = new Set();
+	function announce(key, message) {
+		if (!announced.has(key)) {
+			announced.add(key);
+			onWarning?.(message);
+		}
+	}
+	function warn(key, message) {
+		warnings.set(key, message);
+		announce(key, message);
+	}
+	function reportPhase(value) {
+		if (phase != value) {
+			phase = value;
+			onPhase?.(value);
+		}
+	}
+
+	let root, scroller, conversationId;
 	function activeConversationId() {
 		const owner = root.closest("[data-conversation-id]") || root.querySelector("[data-web-mobile-conversation][data-conversation-id]");
 		return owner?.getAttribute("data-conversation-id");
 	}
 	function sameConversation() {
-		return doc.location.pathname == url.pathname && doc.location.origin == url.origin && doc.location.search == url.search &&
-			(!root || (root.isConnected && (!conversationId || activeConversationId() == conversationId)));
+		if (doc.location.pathname != url.pathname || doc.location.origin != url.origin || doc.location.search != url.search ||
+			root && !root.isConnected || scroller && !scroller.isConnected) {
+			return false;
+		}
+		const current = root && activeConversationId();
+		conversationId ||= current;
+		return !conversationId || conversationId == current;
 	}
 	function check() {
 		signal?.throwIfAborted();
-		if (doc.hidden) {
-			throw new Error("ChatGPT needs a visible tab to render its messages. Keep the conversation in the foreground while saving.");
-		}
 		if (!sameConversation()) {
-			throw new Error("The ChatGPT conversation changed during capture. The archive was stopped.");
+			throw new CaptureInterrupted("The ChatGPT conversation changed or its message list was replaced during capture. Only messages already read from the original conversation could be saved.");
 		}
-		if (Date.now() - started > MAX_DURATION) {
-			throw new Error("ChatGPT did not finish loading the conversation within one hour. The archive was stopped.");
+		if (doc.hidden) {
+			throw new CaptureInterrupted("The ChatGPT tab stopped being visible. Only messages rendered before the tab was hidden could be saved.");
 		}
-		if (Array.from(doc.querySelectorAll(STREAMING)).some(isDisplayed)) {
-			throw new Error("ChatGPT is still responding. Save the conversation after the response finishes.");
+		if (now() - started > MAX_DURATION) {
+			throw new CaptureInterrupted("ChatGPT did not finish loading within one hour of active capture. The archive may be incomplete.");
 		}
 	}
+	async function checkpoint() {
+		signal?.throwIfAborted();
+		const before = wallTime();
+		const resume = waitIfPaused?.(signal);
+		if (resume) {
+			await resume;
+			pausedTime += wallTime() - before;
+			lastMutation = Math.min(lastMutation, now());
+		}
+		check();
+	}
+	function generating() {
+		return Array.from(doc.querySelectorAll(STREAMING)).some(isDisplayed);
+	}
+	const streamWarning = "ChatGPT was still responding during capture. The last response may be incomplete.";
+	let streaming = false;
+	function checkGeneration() {
+		streaming = generating();
+		if (streaming) {
+			announce("streaming", streamWarning);
+		}
+	}
+
+	reportPhase("seeking");
 	onProgress?.(0);
 	let first;
 	while (!first) {
-		check();
+		await checkpoint();
 		root = conversationRoot(doc);
 		first = getNodes(root).find(isDisplayed);
 		if (!first) {
-			if (Date.now() - started > READY_WAIT) {
+			if (now() - started > READY_WAIT) {
 				throw new Error("No recognized ChatGPT messages appeared. Open a conversation and wait for its messages to load.");
 			}
 			await wait(200);
 		}
 	}
-	const scroller = getScroller(doc, root, first);
+	scroller = getScroller(doc, root, first);
 	conversationId = activeConversationId();
-	view = scrollView(doc, scroller);
+	const view = scrollView(doc, scroller);
 	const originalRaw = scroller.scrollTop, originallyAtEnd = view.max - view.position <= 2;
-	const knownKeys = new Map();
-	const readWindow = () => visibleEntries(root, view, knownKeys);
+	const identify = rowIdentities();
+	const readWindow = () => identify(visibleEntries(root, view));
 	const initialEntries = readWindow().filter(entry => entry.onScreen);
 	const origin = initialEntries.find(entry => entry.key);
 	const records = new Map(), blobs = new Map(), scanned = new WeakMap();
-	const archive = newArchive(doc);
+	const pending = new Map(), reservedShells = new Map(), furniture = new Set(), ordinals = new Set();
+	let sawPermanentEmpty = false;
+	const archive = newArchive(doc, first);
 	const observer = new win.MutationObserver(changes => {
-		lastMutation = Date.now();
+		lastMutation = now();
 		for (const change of changes) {
 			let node = change.target.nodeType == 1 ? change.target : change.target.parentElement;
 			while (node && node != root) {
@@ -390,153 +425,255 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 		}
 	});
 	observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true,
-		attributeFilter: ["src", "srcset", "aria-busy", "data-testid", "data-message-id", "data-content-search-unit-key", "data-chatgpt-search-message-ids", "data-talvt-turn-state"] });
+		attributeFilter: ["src", "srcset", "aria-busy", "data-message-complete", "data-is-streaming", "data-message-streaming",
+			"data-testid", "data-message-id", "data-turn-id", "data-turn", "data-content-search-unit-key", "data-chatgpt-search-unit-key",
+			"data-chatgpt-search-message-ids", "data-talvt-turn-state"] });
 
 	async function settle() {
-		const start = Date.now();
+		const start = now();
 		do {
 			await wait(65);
-			check();
-		} while (Date.now() - start < 130 || (Date.now() - lastMutation < 100 && Date.now() - start < 1200));
+			await checkpoint();
+		} while (now() - start < 130 || (now() - lastMutation < 100 && now() - start < 1200));
 	}
 
-	async function capture() {
-		const start = Date.now();
-		const oldCount = records.size;
+	async function capture(waitForMessages = true) {
+		const start = now();
+		let reportedCount = records.size;
 		while (true) {
-			check();
-			const entries = readWindow();
-			const sequence = [];
-			let waiting = !entries.some(entry => entry.onScreen);
+			await checkpoint();
+			checkGeneration();
+			const entries = readWindow(), sequence = [];
+			// Validate the whole window before admitting any new rows from it. A branch
+			// change can reuse an ordinal while replacing several neighboring messages.
 			for (const entry of entries) {
-				const { node, key, identity, ordinal } = entry;
-				if (!key || node.matches("[data-turn-key]") && !node.matches(UNITS) ||
-					node.matches("[aria-busy='true']") || node.querySelector("[aria-busy='true'],[role='progressbar']")) {
-					waiting ||= entry.onScreen;
-					continue;
+				const previous = records.get(entry.key);
+				if (entry.conflict || previous && entry.ordinal !== undefined && (
+					previous.turnId && entry.turnId && previous.turnId != entry.turnId ||
+					!previous.turnId && !entry.turnId && previous.messageId && entry.messageId && previous.messageId != entry.messageId)) {
+					throw new CaptureInterrupted("ChatGPT changed message identities during capture. Only messages verified before the change are included.");
 				}
+			}
+			let waiting = false;
+			for (const entry of entries) {
+				const { node, key, ordinal } = entry;
+				if (ordinal !== undefined) {
+					ordinals.add(ordinal);
+				}
+				const busy = unfinishedMessage(node);
 				let record = records.get(key);
-				if (record && ordinal !== undefined && record.identity && identity && record.identity != identity) {
-					throw new Error("A numbered ChatGPT turn changed identity during capture. The archive was stopped.");
-				}
-				if (scanned.get(node) != key) {
-					const copy = await snapshot(entry, archive, blobs, signal);
+				let state = scanned.get(node);
+				if (state?.key != key) {
+					state = { key };
+					scanned.set(node, state); // A change during an asynchronous snapshot must invalidate this entry.
+					let copy;
+					try {
+						copy = await snapshot(entry, archive, blobs, signal);
+					} catch {
+						await checkpoint();
+						copy = plainSnapshot(entry, archive);
+						announce("render", "A message could not be copied in its original format. Capture is continuing with the available content.");
+					}
+					await checkpoint(); // A blob read or a pause can outlive the original conversation.
+					state.empty = !copy;
 					if (copy) {
-						scanned.set(node, key);
+						furniture.delete(key);
+						const shell = reservedShells.get(entry.turnKey);
+						if (shell && shell != key) {
+							pending.delete(shell);
+							furniture.add(shell);
+							reservedShells.delete(entry.turnKey);
+						}
 						if (!record) {
-							record = { key, ordinal, identity, next: new Set(), ...copy };
+							record = { key, ordinal, busy, turnId: entry.turnId, messageId: entry.messageId, next: new Set(), ...copy };
 							records.set(key, record);
-						} else if (copy.textLength >= record.textLength && copy.mediaCount >= record.mediaCount) {
-							Object.assign(record, copy);
+						} else {
+							record.ordinal ??= ordinal;
+							record.turnId ||= entry.turnId;
+							record.messageId ||= entry.messageId;
+							if ((record.busy || !busy) && (!copy.plainText || record.plainText) && (record.busy && !busy || record.plainText && !copy.plainText ||
+								copy.textLength >= record.textLength && copy.mediaCount >= record.mediaCount)) {
+								Object.assign(record, copy, { busy, plainText: !!copy.plainText });
+							}
 						}
 					}
 				}
 				if (record) {
-					record.position = view.position + entry.offset;
+					record.position = entry.position;
 					if (!sequence.includes(key)) {
 						sequence.push(key);
 					}
-				} else {
-					waiting ||= entry.onScreen;
+				}
+				if (!record && state.empty && !busy && (["tool", "system", "developer"].includes(entry.role) ||
+					node.querySelector("[data-message-content-controls],[role='toolbar']") && !node.querySelector("[data-message-author-role],[data-user-message-bubble],[data-response-body]"))) {
+					furniture.add(key);
+					pending.delete(key);
+				} else if (record && !record.busy) {
+					// Virtualizers can briefly remount the provisional version of a response
+					// whose completed copy is already in the archive.
+					pending.delete(key);
+				} else if (entry.onScreen) {
+					if (entry.turnKey && node.hasAttribute("data-turn-key") && !node.matches(UNITS)) {
+						reservedShells.set(entry.turnKey, key);
+					}
+					if (pending.get(key) === undefined) {
+						// The initial snapshot does not start a deadline until the sweep reaches this row.
+						pending.set(key, waitForMessages ? now() : undefined);
+					}
+					// After a confirmed empty row, later blanks among readable neighbors get a
+					// shorter grace period. Continue to accept updates on every overlapping visit.
+					const otherContent = entries.some(other => other.key != key && records.has(other.key));
+					const grace = sawPermanentEmpty && !busy && !record && otherContent ? REPEATED_EMPTY_WAIT : READY_WAIT;
+					if (pending.get(key) === undefined || now() - pending.get(key) < grace) {
+						waiting = true;
+					} else {
+						sawPermanentEmpty ||= !busy && !record;
+						announce("unready", "A ChatGPT message has not finished loading. Capture is continuing with the available messages.");
+					}
 				}
 			}
 			for (let i = 1; i < sequence.length; i++) {
 				records.get(sequence[i - 1]).next.add(sequence[i]);
 			}
-			if (!waiting) {
-				if (records.size != oldCount) {
-					onProgress?.(records.size);
+			if (records.size != reportedCount) {
+				reportedCount = records.size;
+				onProgress?.(reportedCount);
+			}
+			// A temporary blank viewport is common while the virtualizer replaces its rows.
+			waiting ||= !entries.length && now() - start < 1800;
+			if (!waitForMessages || !waiting) {
+				if (waitForMessages) {
+					reportPhase("collecting");
 				}
 				return sequence;
 			}
-			if (Date.now() - start >= READY_WAIT) {
-				throw new Error("A visible ChatGPT message stayed empty, busy, or unidentified. The archive was stopped.");
-			}
+			reportPhase("waitingForMessages");
 			await wait(160);
 		}
 	}
 
 	async function findStart() {
-		let lastSignature, unchangedSince = Date.now(), lastProgress = Date.now();
+		reportPhase("seeking");
+		let lastSignature, unchangedSince = now(), lastProgress = now();
 		while (true) {
-			check();
+			await checkpoint();
 			if (view.position > 1) {
+				reportPhase("seeking");
 				view.move(0);
-				unchangedSince = Date.now();
+				unchangedSince = now();
 			}
 			await settle();
-			const entries = readWindow();
-			const first = entries.find(entry => entry.key);
+			const first = readWindow().find(entry => entry.key && !entry.conflict);
 			const signature = view.max + "/" + (first?.key || "");
 			if (signature != lastSignature) {
-				unchangedSince = Date.now();
+				unchangedSince = now();
 				lastProgress = unchangedSince;
 				lastSignature = signature;
 			}
 			const numberedStart = first?.ordinal === 0 || first?.ordinal === 1;
-			if (view.position <= 1 && first && Date.now() - unchangedSince >= (numberedStart ? 400 : EDGE_WAIT)) {
-				return first.key;
+			if (view.position <= 1) {
+				reportPhase("waitingAtStart");
+				if (first && now() - unchangedSince >= (numberedStart ? 400 : EDGE_WAIT)) {
+					return first.key;
+				}
 			}
-			if ((!first || view.position > 1) && Date.now() - lastProgress > READY_WAIT) {
-				throw new Error("The beginning of the ChatGPT conversation did not load. The archive was stopped.");
+			if ((!first || view.position > 1) && now() - lastProgress > READY_WAIT) {
+				warn("start", "ChatGPT did not show a settled beginning. The archive starts with the earliest messages that could be read.");
+				return first?.key;
 			}
 			await wait(140);
 		}
 	}
 
 	async function sweepToEnd() {
-		let atEndSince, lastEnd, lastPosition = -1, progressTime = Date.now(), lastCount = records.size;
+		reportPhase("collecting");
+		let atEndSince, tailStarted, lastEnd, lastPosition = -1, progressTime = now(), lastCount = records.size;
 		while (true) {
 			const sequence = await capture();
 			if (view.max - view.position <= 2) {
+				tailStarted ??= now();
 				const end = view.max + "/" + (sequence.at(-1) || "");
 				if (end != lastEnd) {
-					atEndSince = Date.now();
+					atEndSince = now();
 				}
 				lastEnd = end;
-				if (Date.now() - atEndSince >= (originallyAtEnd || !view.max ? 1000 : EDGE_WAIT)) {
+				if (now() - atEndSince >= (originallyAtEnd || !view.max ? 1000 : EDGE_WAIT)) {
 					return;
 				}
 			} else {
 				lastEnd = undefined;
 				if (view.position > lastPosition + 1 || records.size > lastCount) {
-					progressTime = Date.now();
+					progressTime = now();
 				}
-				if (Date.now() - progressTime > READY_WAIT) {
-					throw new Error("The ChatGPT conversation stopped scrolling before its end. The archive was stopped.");
+				if (now() - progressTime > READY_WAIT) {
+					throw new CaptureInterrupted("ChatGPT stopped scrolling before the end. The archive includes the messages that were reached.");
 				}
 				lastPosition = view.position;
 				lastCount = records.size;
 				view.move(Math.min(view.max, view.position + Math.max(1, Math.floor(view.size * 0.55))));
+			}
+			if (streaming && tailStarted !== undefined && now() - tailStarted >= READY_WAIT) {
+				return;
 			}
 			await settle();
 		}
 	}
 
 	try {
-		let start = await findStart();
-		while (true) {
-			const initialHeight = view.max;
-			await sweepToEnd();
-			if (view.max == initialHeight || records.get(start)?.ordinal <= 1) {
-				break;
+		try {
+			// Preserve the starting window even if navigation interrupts the search for the beginning.
+			await capture(false);
+			let start = await findStart();
+			while (true) {
+				const initialHeight = view.max;
+				await sweepToEnd();
+				if (view.max == initialHeight || records.get(start)?.ordinal <= 1 || streaming) {
+					break;
+				}
+				// Prepending older history during the sweep shifts the original start away from the top.
+				const newStart = await findStart();
+				if (newStart == start) {
+					break;
+				}
+				start = newStart;
 			}
-			// Prepending older history during the sweep shifts the original start away from the top.
-			const newStart = await findStart();
-			if (newStart == start) {
-				break;
+			await checkpoint();
+		} catch (error) {
+			signal?.throwIfAborted();
+			if (!(error instanceof CaptureInterrupted) || !records.size) {
+				throw error;
 			}
-			start = newStart;
+			warn("interrupted", error.message);
 		}
-		check();
-		if (initialEntries.some(entry => entry.key && !records.has(entry.key))) {
-			throw new Error("Some messages visible before scrolling could not be collected. The archive was stopped.");
+		reportPhase("finalizing");
+		if (!records.size) {
+			throw new Error("No readable ChatGPT messages were available to save.");
 		}
-		const articles = orderedMessages(records);
-		for (const article of articles) {
-			archive.body.append(article);
+		if (streaming) {
+			warn("streaming", streamWarning);
 		}
-		return { content: "<!DOCTYPE html>\n" + archive.documentElement.outerHTML, url: url.href, turnCount: articles.length };
+		const missing = Array.from(pending.keys()).filter(key => !records.has(key)).length;
+		const incomplete = Array.from(pending.keys()).filter(key => records.has(key)).length;
+		if (missing) {
+			warn("empty", missing + " message" + (missing == 1 ? " stayed" : "s stayed") + " empty or unavailable and could not be included.");
+		}
+		if (incomplete) {
+			warn("incomplete", incomplete + " message" + (incomplete == 1 ? " was" : "s were") + " still loading. The available content is included and may be incomplete.");
+		}
+		const plain = Array.from(records.values()).filter(record => record.plainText).length;
+		if (plain) {
+			warn("format", plain + " message" + (plain == 1 ? " was" : "s were") + " saved as plain text because the original formatting could not be copied.");
+		}
+		if (initialEntries.some(entry => entry.key && !records.has(entry.key) && !pending.has(entry.key) && !furniture.has(entry.key))) {
+			warn("initial", "Some messages visible before scrolling could not be collected.");
+		}
+		const ordered = orderedMessages(records, ordinals, warn);
+		for (const record of ordered) {
+			archive.body.append(record.article);
+		}
+		const notes = Array.from(warnings.values());
+		appendWarnings(archive, notes);
+		return { content: "<!DOCTYPE html>\n" + archive.documentElement.outerHTML, url: url.href, turnCount: ordered.length, warnings: notes };
 	} finally {
 		observer.disconnect();
 		if (sameConversation()) {

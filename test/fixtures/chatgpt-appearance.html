@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conversation appearance</title>
+<!-- Fixture Marker was drawn for this project and is distributed under AGPL-3.0-or-later.
+     Its single M glyph is 1.35em wide so the test can identify the embedded font offline. -->
+<link rel="stylesheet" href="/assets/appearance-font.css">
+<style>
+	:root {
+		--page: #fffdf9; --ink: #24211e; --bubble: #eee8dd; --code: #f5f0e9;
+		--edge: #b2a28f; --accent: #89461a; --link: #064e73;
+	}
+	:root.dark {
+		color-scheme: dark;
+		--page: #191c21; --ink: #e6e7ea; --bubble: #333a43; --code: #242931;
+		--edge: #718198; --accent: #ffbf78; --link: #96ceff;
+	}
+	* { box-sizing: border-box }
+	body { margin: 0; background: #8c9097 }
+	.app-query-container { container: main / inline-size }
+	#thread {
+		height: 100vh; overflow-y: auto; overflow-anchor: none;
+		background: var(--page); color: var(--ink); font: 16px/25px Verdana, sans-serif;
+	}
+	.thread-column { max-width: 752px; padding-inline: 16px; margin-inline: auto }
+	.turn { padding-block: 11px 15px }
+	.controls-steps .turn { min-height: 600px }
+	.user-line { display: flex; justify-content: flex-end }
+	.bubble {
+		max-width: 75%; width: max-content; white-space: pre-wrap; overflow-wrap: anywhere;
+		background: var(--bubble); border-radius: 18px; padding: 9px 16px;
+	}
+	.full-user-column { display: flex; flex-direction: column; align-items: flex-end; width: 100% }
+	.fit-prompt { width: fit-content; max-width: 70%; align-self: flex-end }
+	.medium-bubble { background: var(--bubble); border-radius: 18px; padding: 9px 16px }
+	.markdown h3 { font-size: 19px; line-height: 28px; margin: 0 0 8px }
+	.markdown p { margin: 0 0 12px }
+	.markdown pre {
+		background: var(--code); border: 1px solid var(--edge); border-radius: 8px;
+		padding: 10px 14px; margin: 0 0 12px; line-height: 21px; overflow-x: auto;
+	}
+	.markdown code { font: 14px/21px monospace }
+	.keyword { color: var(--accent); font-weight: 700 }
+	.markdown ol { list-style-type: lower-roman; padding-inline-start: 28px; margin: 0 0 12px }
+	.markdown li::marker { color: var(--accent); font-weight: 700 }
+	.markdown table { width: 100%; border-collapse: collapse; margin-block-end: 12px }
+	.markdown td, .markdown th { text-align: start; padding: 4px 11px; border: 1px solid var(--edge) }
+	.table-viewport { margin-inline: -32px; overflow-x: auto }
+	.table-fit { display: flex; flex-direction: column-reverse; width: fit-content; margin-inline: 32px 12px }
+	.markdown .intrinsic-table { --table-minimum: 30rem; width: fit-content; min-width: var(--table-minimum) }
+	/* ChatGPT lets a table scroll across the whole app while its first column aligns with the reply. */
+	.app-reading-inset { padding-inline: 8px }
+	.app-table-lane {
+		--thread-content-margin: 24px;
+		--thread-content-width: min(calc(100cqw - 2 * var(--thread-content-margin)), 40rem);
+		max-width: var(--thread-content-width); margin-inline: auto;
+	}
+	.local-table-query { container-type: inline-size }
+	.app-table-scroll { margin-inline: calc((var(--thread-content-width) - 100cqw) / 2); overflow-x: auto }
+	.app-table-fit {
+		display: flex; flex-direction: column-reverse; width: fit-content;
+		margin-inline: calc((100cqw - var(--thread-content-width)) / 2) var(--thread-content-margin);
+	}
+	.markdown .app-table { width: fit-content; min-width: var(--thread-content-width) }
+	.app-table :is(td, th) { min-width: 11rem; max-width: 15rem }
+	.markdown a { color: var(--link); text-decoration: underline }
+	.citation-pill { display: inline-flex; vertical-align: middle }
+	.markdown .citation-link {
+		display: flex; align-items: center; height: 18px; overflow: hidden;
+		padding-inline: 4px 8px; background: var(--bubble); border-radius: 9px; text-decoration: none;
+	}
+	.citation-full, .citation-label, .citation-art { display: flex; align-items: center }
+	.citation-full { height: 100% }
+	.citation-label { height: 16px; font-size: 12px }
+	.citation-art { display: inline-flex; flex-shrink: 0; justify-content: center; overflow: hidden; border-radius: 50% }
+	.citation-art img { width: 12px; height: 12px; margin: 18px 0 }
+	.font-sample { font: 20px/25px "Fixture Marker", monospace }
+	aside, header, footer { position: fixed; right: 0; z-index: 1; background: white; color: black; font: 12px sans-serif }
+	aside { top: 0; left: 0; right: auto } header { top: 0 } footer { bottom: 0 }
+	[role="toolbar"] { position: absolute }
+</style>
+<aside>Sidebar-only text</aside>
+<header>Account controls</header>
+<div id="thread"><div class="app-query-container">
+<main data-slot="conversation">
+	<div class="thread-column">
+		<section class="turn" data-testid="conversation-turn-1" data-turn="user" data-turn-id="turn-1">
+			<div class="user-line" data-message-author-role="user" data-message-id="msg-1">
+				<div class="bubble" id="prompt-bubble" data-user-message-bubble>Can you explain how Firefox displays this conversation when the window is narrower? Include a table, a numbered list and a code example so that I can compare the line breaks.</div>
+			</div>
+		</section>
+		<section class="turn" data-testid="conversation-turn-2" data-turn="assistant" data-turn-id="turn-2">
+			<div data-message-author-role="assistant" data-message-id="msg-2">
+				<div class="markdown">
+					<h3 id="reply-heading">Reading a saved conversation</h3>
+					<p id="reply-text">The same prompt appears above the answer. This paragraph follows the available width of the conversation and wraps again when a reader changes the window size.</p>
+					<pre id="code-block"><code id="code-text"><span class="keyword" id="keyword">return</span> answer;
+// Preserve the line break.</code></pre>
+					<ol id="ordered-list"><li>First line</li><li id="list-item">Second line</li></ol>
+					<table id="data-table"><tbody><tr><th>Label</th><th>Value</th></tr>
+						<tr><td id="table-cell">Reading width</td><td>Flexible <span id="font-sample" class="font-sample">MM</span></td></tr></tbody></table>
+					<a id="reference" href="/about">Documentation</a>
+					<p id="cited-paragraph">The figures appear in the report
+						<span class="citation-pill" id="citation-pill" data-testid="webpage-citation-pill"><a class="citation-link" id="citation-link" href="/source-report"><span class="citation-full"><span class="citation-label">
+							<span class="citation-art" id="citation-art"><img src="/fixture.svg" width="12" height="12" alt=""></span>
+							Source report</span></span></a></span> beside the original observations.
+					</p>
+					<p id="after-citation">The following paragraph starts below the line containing the citation.</p>
+				</div>
+				<div role="toolbar"><button aria-label="Copy">Copy this answer</button></div>
+			</div>
+		</section>
+		<section class="turn" data-testid="conversation-turn-3" data-turn="user" data-turn-id="turn-3">
+			<div class="full-user-column" data-message-author-role="user" data-message-id="msg-3">
+				<div class="full-user-column">
+					<div class="fit-prompt"><div style="display: contents">
+						<div class="medium-bubble" id="medium-bubble" data-user-message-bubble>Keep the original punctuation and paragraph breaks.</div>
+					</div></div>
+				</div>
+			</div>
+		</section>
+		<section class="turn" data-testid="conversation-turn-4" data-turn="assistant" data-turn-id="turn-4">
+			<div class="markdown" data-message-author-role="assistant" data-message-id="msg-4">
+				<div class="table-viewport"><div class="table-fit">
+					<table class="intrinsic-table" id="intrinsic-table">
+						<tbody><tr><th>Season</th><th>Hours of daylight</th></tr>
+						<tr><td id="intrinsic-cell">Winter</td><td>Eight</td></tr></tbody>
+					</table>
+				</div></div>
+				<div class="app-reading-inset"><div class="app-table-lane">
+					<div id="app-table-scroll" class="app-table-scroll" dir="ltr">
+						<div class="app-table-fit flex flex-col-reverse w-fit" tabindex="0">
+							<table id="app-table" class="app-table w-fit min-w-(--thread-content-width)" dir="ltr">
+								<thead><tr><th>Season</th><th>Hours of daylight</th><th>Time of sunset</th></tr></thead>
+								<tbody><tr><td id="app-first-cell">Winter</td><td>Eight</td><td id="app-last-cell">Early evening</td></tr></tbody>
+							</table>
+						</div>
+					</div>
+				</div></div>
+			</div>
+		</section>
+	</div>
+</main>
+</div></div>
+<footer><textarea aria-label="Message">Unsent draft</textarea></footer>
+<script>
+	const query = new URLSearchParams(location.search);
+	document.documentElement.classList.toggle("dark", query.get("theme") === "dark");
+	// The same table also occurs inside a nearer inline-size container on the reading lane.
+	const appLane = document.querySelector(".app-table-lane");
+	const localLane = appLane.cloneNode(true);
+	localLane.classList.add("local-table-query");
+	for (const element of localLane.querySelectorAll("[id]")) element.id = element.id.replace("app-", "local-");
+	appLane.after(localLane);
+	// The larger set of ordinary messages gives the controls test several scrolling steps.
+	const thread = document.querySelector("#thread");
+	for (let n = 5; n <= 38; n++) {
+		const role = n % 2 ? "user" : "assistant";
+		const turn = document.createElement("section");
+		turn.className = "turn";
+		turn.dataset.testid = "conversation-turn-" + n;
+		turn.dataset.turn = role;
+		turn.dataset.turnId = "turn-" + n;
+		const line = document.createElement("div");
+		line.dataset.messageAuthorRole = role;
+		line.dataset.messageId = "msg-" + n;
+		line.className = role === "user" ? "user-line" : "markdown";
+		const content = document.createElement(role === "user" ? "div" : "p");
+		if (role === "user") content.className = "bubble";
+		content.textContent = "Additional message " + n + " in the conversation.";
+		line.append(content);
+		turn.append(line);
+		thread.querySelector(".thread-column").append(turn);
+	}
+	// Without numbered turns the extension waits at the top for late history.
+	if (query.has("unnumbered")) {
+		thread.classList.add("controls-steps");
+		for (const turn of thread.querySelectorAll(".turn")) turn.removeAttribute("data-testid");
+	}
+</script>
+</html>

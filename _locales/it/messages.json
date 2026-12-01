@@ -1113,6 +1113,38 @@
 		"message": "Messaggi di ChatGPT",
 		"description": "Number of conversation messages captured so far"
 	},
+	"chatCaptureSeeking": {
+		"message": "Scrolling to chat start",
+		"description": "Shown while moving toward the first message"
+	},
+	"chatCaptureWaitingAtStart": {
+		"message": "Waiting for earlier messages to load",
+		"description": "Shown while ChatGPT can still add earlier messages at the top"
+	},
+	"chatCaptureCollecting": {
+		"message": "Saving chat messages",
+		"description": "Shown while reading messages in conversation order"
+	},
+	"chatCaptureWaitingForMessages": {
+		"message": "Waiting for a message to load",
+		"description": "Shown while waiting for a visible message to finish loading"
+	},
+	"chatCaptureFinalizing": {
+		"message": "Preparing the HTML file",
+		"description": "Shown while assembling the conversation archive"
+	},
+	"chatCapturePaused": {
+		"message": "Capture paused",
+		"description": "Shown while the reader has paused conversation capture"
+	},
+	"chatCaptureWarnings": {
+		"message": "Capture notes",
+		"description": "Heading for warnings about messages or resources in a conversation archive"
+	},
+	"chatCaptureDismiss": {
+		"message": "Dismiss",
+		"description": "Close the collection notes after capture"
+	},
 	"logPanelEmbeddedImage": {
 		"message": "Immagine incorporata",
 		"description": "Label 'Embedded image' in the log panel"

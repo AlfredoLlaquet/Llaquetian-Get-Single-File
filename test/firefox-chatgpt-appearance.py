@@ -1,0 +1,323 @@
+"""Compare a real toolbar download with the live chat, and exercise the capture controls.
+
+Run: python3 test/firefox-chatgpt-appearance.py <Firefox ZIP> [light|dark|controls ...]
+The Firefox, geckodriver, Selenium and OpenSSL requirements match firefox-chatgpt.py.
+Both local themes are measured at two widths with networking disabled for the archive.
+"""
+
+import re
+import sys
+import tempfile
+import time
+from importlib import import_module
+from pathlib import Path
+
+from selenium.webdriver.support.ui import WebDriverWait
+
+
+toolbar = import_module("firefox-chatgpt")
+FIXTURE = Path(__file__).with_name("fixtures") / "chatgpt-appearance.html"
+# The one-glyph WOFF has a deliberately distinctive advance of 1.35em.
+RESOURCES = {
+    "/assets/appearance-font.css": ("text/css", b'@font-face { font-family: "Fixture Marker"; '
+                                    b'src: url(fonts/appearance-marker.woff) format("woff"); }'),
+    "/assets/fonts/appearance-marker.woff": ("font/woff", FIXTURE.with_name("appearance-marker.woff").read_bytes()),
+}
+WIDTHS = (1100, 540)
+SCROLLING = "Scrolling to chat start"
+WAITING = "Waiting for earlier messages to load"
+PAUSED = "Capture paused"
+PANEL = "singlefile-conversation-progress"
+PROPERTIES = {
+    "prompt-bubble": ["color", "background-color", "font-family", "font-size", "line-height", "white-space",
+                      "padding-top", "padding-inline-start", "border-top-left-radius"],
+    "medium-bubble": ["background-color", "padding-inline-start", "border-top-left-radius"],
+    "reply-heading": ["color", "font-size", "font-weight", "line-height"],
+    "reply-text": ["color", "font-family", "font-size", "line-height"],
+    "code-block": ["background-color", "border-color", "border-width", "border-radius", "padding-inline-start"],
+    "code-text": ["font-family", "font-size", "line-height", "white-space"],
+    "keyword": ["color", "font-weight"],
+    "ordered-list": ["padding-inline-start", "list-style-type"],
+    "list-item": ["list-style-type"],
+    "data-table": ["border-collapse"],
+    "table-cell": ["text-align", "padding-inline-start", "border-color", "border-width"],
+    "intrinsic-table": ["border-collapse"],
+    "intrinsic-cell": ["padding-inline-start", "border-color"],
+    "app-table-scroll": ["overflow-x"],
+    "app-table": ["border-collapse"],
+    "app-first-cell": ["padding-inline-start", "border-color"],
+    "app-last-cell": ["padding-inline-end", "border-color"],
+    "local-table-scroll": ["overflow-x"],
+    "local-table": ["border-collapse"],
+    "local-first-cell": ["padding-inline-start", "border-color"],
+    "local-last-cell": ["padding-inline-end", "border-color"],
+    "font-sample": ["font-family", "font-size", "line-height"],
+    "reference": ["color", "text-decoration-line"],
+    "cited-paragraph": ["font-size", "line-height"],
+    "citation-pill": ["vertical-align"],
+    "citation-link": ["overflow-x", "overflow-y", "border-radius", "background-color"],
+    "citation-art": ["overflow-x", "overflow-y"],
+    "after-citation": ["line-height"],
+}
+
+
+def measure(driver):
+    # Normalize geometry to the center of the scrollable surface and the first prompt.
+    # This compares the chat even when the live scroll offset and app chrome differ.
+    driver.execute_async_script("const done = arguments[0]; document.fonts.ready.then(() => done(true))")
+    return driver.execute_script("""
+        const [properties] = arguments;
+        const column = document.querySelector("#thread") || document.documentElement;
+        const first = document.getElementById("prompt-bubble").getBoundingClientRect();
+        const geometry = {}, styles = {};
+        for (const [id, names] of Object.entries(properties)) {
+            const element = document.getElementById(id);
+            const rect = element.getBoundingClientRect(), style = getComputedStyle(element);
+            geometry[id] = {left: rect.left - column.clientWidth / 2, top: rect.top - first.top,
+                width: rect.width, height: rect.height};
+            styles[id] = Object.fromEntries(names.map(name => [name, style.getPropertyValue(name)]));
+        }
+        const marker = getComputedStyle(document.getElementById("list-item"), "::marker");
+        styles["list marker"] = {color: marker.color, weight: marker.fontWeight};
+        let surface;
+        for (let node = document.getElementById("reply-text"); node; node = node.parentElement) {
+            const color = getComputedStyle(node).backgroundColor;
+            if (color !== "rgba(0, 0, 0, 0)" && color !== "transparent") {
+                surface = color;
+                break;
+            }
+        }
+        const tableTravel = {};
+        for (const id of ["app-table-scroll", "local-table-scroll"]) {
+            const viewport = document.getElementById(id);
+            tableTravel[id] = viewport.scrollWidth - viewport.clientWidth;
+        }
+        return {geometry, styles, surface, tableTravel};
+    """, PROPERTIES)
+
+
+def compare(theme, width, live, archive):
+    mismatches = []
+    if live["surface"] != archive["surface"]:
+        mismatches.append(f"surface: {live['surface']} -> {archive['surface']}")
+    for element, distance in live["tableTravel"].items():
+        assert (distance > 0) == (width == min(WIDTHS)), f"{element} must exercise narrow-table scrolling"
+        saved = archive["tableTravel"][element]
+        if abs(distance - saved) > 2:
+            mismatches.append(f"{element} scroll range: {distance} -> {saved}px")
+    for element, properties in live["styles"].items():
+        for name, value in properties.items():
+            saved = archive["styles"][element][name]
+            if saved != value:
+                mismatches.append(f"{element}.{name}: {value} -> {saved}")
+    largest = 0
+    for element, rectangle in live["geometry"].items():
+        for name, value in rectangle.items():
+            saved = archive["geometry"][element][name]
+            difference = abs(saved - value)
+            largest = max(largest, difference)
+            if difference > 2:
+                mismatches.append(f"{element}.{name}: {value:.2f} -> {saved:.2f}px")
+    assert not mismatches, f"{theme}, {width}px:\n" + "\n".join(mismatches)
+    assert live["geometry"]["citation-pill"]["height"] == 18, "The fixture citation must clip the taller artwork"
+    assert live["geometry"]["citation-art"]["height"] == 48, "The citation icon's margins must occupy 48px"
+    assert abs(archive["geometry"]["font-sample"]["width"] - 54) < 0.1, "The offline font used fallback glyphs"
+    print(f"PASS {theme} {width}px: {len(PROPERTIES)} elements, largest layout difference {largest:.2f}px, "
+          f"surface {archive['surface']}", flush=True)
+
+
+def disable_normal_logs(driver, extension_id):
+    with driver.context("chrome"):
+        options = driver.execute_script(
+            'return WebExtensionPolicy.getByID(arguments[0]).getURL("src/ui/pages/options.html")', extension_id)
+    driver.get(options)
+    settings = driver.execute_async_script("""
+        const done = arguments[arguments.length - 1];
+        (async () => {
+            const send = options => browser.runtime.sendMessage(options);
+            const {DEFAULT_PROFILE_NAME: profileName} = await send({method: "config.getConstants"});
+            await send({method: "config.updateProfile", profileName, profile: {logsEnabled: false, shadowEnabled: false}});
+            const {logsEnabled, shadowEnabled} = await send({method: "config.getProfileOptions", profileName});
+            return [logsEnabled, shadowEnabled];
+        })().then(done, error => done(String(error)));
+    """)
+    assert settings == [False, False], f"Could not disable the ordinary logging and shadow: {settings}"
+
+
+def set_offline(driver, value):
+    with driver.context("chrome"):
+        offline = driver.execute_script("Services.io.offline = arguments[0]; return Services.io.offline", value)
+    assert offline == value
+
+
+def download(driver, directory, before):
+    def completed(d):
+        error = toolbar.capture_error(d)
+        if error:
+            raise AssertionError(error)
+        return next(iter(set(directory.glob("*.html")) - before), None)
+
+    return WebDriverWait(driver, 90).until(completed)
+
+
+def reading_position(driver):
+    return driver.execute_script('return document.getElementById("thread").scrollTop')
+
+
+def open_chat(driver, url):
+    driver.set_window_size(WIDTHS[0], 780)
+    driver.get(url)
+    driver.execute_script('document.getElementById("thread").scrollTop = 635')
+    assert reading_position(driver) == 635
+
+
+def verify_clean_archive(driver):
+    report = driver.execute_script("""
+        const bottom = document.body.innerText;
+        const names = ["Sidebar-only text", "Account controls", "Unsent draft", "Copy this answer",
+            "Scrolling to chat start", "Waiting for earlier messages to load", "Capture paused"];
+        return {
+            chrome: names.filter(name => bottom.includes(name)),
+            interactive: document.querySelectorAll("aside,nav,form,textarea,button,[role=toolbar],singlefile-conversation-progress").length,
+            messages: document.querySelectorAll("article[data-message-author-role]").length,
+            end: bottom.includes("Additional message 38 in the conversation."),
+            citation: document.getElementById("citation-link")?.pathname,
+            online: navigator.onLine
+        };
+    """)
+    assert report == {"chrome": [], "interactive": 0, "messages": 38, "end": True,
+                      "citation": "/source-report", "online": False}, report
+
+
+def capture_appearance(driver, extension_id, url, directory, theme):
+    open_chat(driver, url + "?theme=" + theme)
+    live = {}
+    for width in WIDTHS:
+        driver.set_window_size(width, 780)
+        live[width] = measure(driver)
+    driver.set_window_size(WIDTHS[0], 780)
+    position = reading_position(driver)
+    before = set(directory.glob("*.html"))
+    toolbar.click_toolbar(driver, extension_id)
+    filename = download(driver, directory, before)
+    assert reading_position(driver) == position, "Saving changed the live reading position"
+    return filename, live
+
+
+def verify_appearance(filename, live, directory, theme):
+    # A fresh profile has neither the add-on nor the live chat's cached stylesheet and font.
+    with toolbar.start_browser(directory) as reader:
+        set_offline(reader, True)
+        reader.get(filename.as_uri())
+        verify_clean_archive(reader)
+        for width in WIDTHS:
+            reader.set_window_size(width, 780)
+            compare(theme, width, live[width], measure(reader))
+
+
+def watch_panel(driver):
+    # A phase that appears and disappears between painted frames cannot be read.
+    driver.execute_script("""
+        const panel = arguments[0], history = window.captureHistory = [];
+        function sample() {
+            const host = document.querySelector(panel);
+            const status = host?.shadowRoot?.querySelector("[role=status]");
+            if (status && status.checkVisibility({visibilityProperty: true, opacityProperty: true}) &&
+                    status.getBoundingClientRect().height > 0) {
+                const phase = status.textContent.trim();
+                if (history.at(-1)?.phase !== phase) {
+                    history.push({phase, position: document.getElementById("thread").scrollTop});
+                }
+            }
+            requestAnimationFrame(sample);
+        }
+        requestAnimationFrame(sample);
+    """, PANEL)
+
+
+def panel_state(driver):
+    return driver.execute_script("""
+        const panel = document.querySelector(arguments[0])?.shadowRoot;
+        return [panel?.querySelector("[role=status]")?.textContent.trim(),
+            panel?.querySelector("[data-count]")?.textContent.trim(), document.getElementById("thread").scrollTop];
+    """, PANEL)
+
+
+def control(driver, label):
+    button = driver.execute_script("""
+        const [panel, label] = arguments;
+        const buttons = document.querySelector(panel)?.shadowRoot?.querySelectorAll("button") || [];
+        return [...buttons].find(button => button.textContent.trim() === label && button.checkVisibility());
+    """, PANEL, label)
+    assert button and button.accessible_name == label, f"Missing visible {label} control"
+    button.click()
+
+
+def controls(driver, extension_id, url, directory):
+    wait = WebDriverWait(driver, 20, poll_frequency=0.05)
+    for cancel in (True, False):
+        open_chat(driver, url + "?unnumbered")
+        original = reading_position(driver)
+        before = set(directory.glob("*.html"))
+        watch_panel(driver)
+        toolbar.click_toolbar(driver, extension_id)
+        history = wait.until(lambda d: d.execute_script(
+            "return window.captureHistory.some(item => item.phase === arguments[0]) && window.captureHistory", WAITING))
+        phases = [item["phase"] for item in history]
+        assert SCROLLING in phases and phases.index(SCROLLING) < phases.index(WAITING), history
+        assert next(item["position"] for item in history if item["phase"] == WAITING) <= 1, history
+        time.sleep(1)
+        phase, _, position = panel_state(driver)
+        assert phase == WAITING and position <= 1, "The top wait lost its explanation"
+        wait.until(lambda d: panel_state(d)[2] > 1)
+        control(driver, "Pause")
+        wait.until(lambda d: panel_state(d)[0] == PAUSED)
+        paused = panel_state(driver)
+        count = re.search(r"\b\d+\b", paused[1] or "")
+        assert count and 0 < int(count.group()) < 38, f"Unexpected paused message count: {paused[1]}"
+        time.sleep(1)
+        assert panel_state(driver) == paused, "Capture advanced while paused"
+        if cancel:
+            control(driver, "Cancel")
+            wait.until(lambda d: d.execute_script("return !document.querySelector(arguments[0])", PANEL))
+            assert reading_position(driver) == original, "Cancel did not restore the reading position"
+            assert before == set(directory.glob("*.html")), "Cancel created a download"
+        else:
+            control(driver, "Resume")
+            filename = download(driver, directory, before)
+            assert reading_position(driver) == original, "Resume did not restore the reading position"
+            driver.get(filename.as_uri())
+            assert driver.execute_script("return document.querySelectorAll('article[data-message-author-role]').length") == 38
+        print(f"PASS {'cancel while paused' if cancel else 'pause and resume'} with normal logs disabled; "
+              f"held at {paused[2]}px, restored {original}px", flush=True)
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    package = Path(sys.argv[1]).resolve(strict=True)
+    cases = sys.argv[2:] or ["light", "dark", "controls"]
+    if set(cases) - {"light", "dark", "controls"}:
+        sys.exit(__doc__)
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        directory = root / "downloads"
+        directory.mkdir()
+        appearances = {}
+        with toolbar.start_server(root, FIXTURE, RESOURCES) as server:
+            url = f"https://chatgpt.com:{server.server_port}" + toolbar.CHAT
+            with toolbar.start_browser(directory) as driver:
+                extension_id = driver.install_web_extension(str(package), permanent=False).id
+                print(f"Firefox {driver.capabilities['browserVersion']}, {package.name}", flush=True)
+                disable_normal_logs(driver, extension_id)
+                for case in cases:
+                    if case == "controls":
+                        controls(driver, extension_id, url, directory)
+                    else:
+                        appearances[case] = capture_appearance(driver, extension_id, url, directory, case)
+        for theme, (filename, live) in appearances.items():
+            verify_appearance(filename, live, directory, theme)
+
+
+if __name__ == "__main__":
+    main()

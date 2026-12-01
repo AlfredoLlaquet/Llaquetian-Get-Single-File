@@ -73,6 +73,9 @@ let selectedAreaElement, logsWindowElement, backdropStyleElement, progressBarWid
 createLogsWindowElement();
 
 export {
+	createElement,
+	showInTopLayer,
+	getMessage,
 	getSelectedLinks,
 	markSelection,
 	unmarkSelection,
@@ -273,7 +276,7 @@ function setVisible(visible) {
 	}
 }
 
-function onStartPage(options, cancelSave) {
+function onStartPage(options, cancelSave, showMaskCancelButton = true) {
 	let maskElement = document.querySelector(MASK_TAGNAME);
 	if (!maskElement) {
 		if (options.shadowEnabled) {
@@ -281,7 +284,7 @@ function onStartPage(options, cancelSave) {
 			if (options.progressBarEnabled) {
 				createProgressBarElement(maskElement);
 			}
-			if (!options.silent) {
+			if (!options.silent && showMaskCancelButton) {
 				createCancelButtonElement(maskElement, cancelSave);
 			}
 		}

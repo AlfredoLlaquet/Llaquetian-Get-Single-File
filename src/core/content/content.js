@@ -30,6 +30,7 @@ import * as ui from "./../../ui/content/content-ui.js";
 import { onError, getOpenFileBar, openFile, setLabels } from "./../../ui/common/common-content-ui.js";
 import * as yabson from "./../../lib/yabson/yabson.js";
 import { collectChatGPTConversation, isChatGPTConversation } from "./chatgpt-conversation.js";
+import { clearConversationSummary, startConversationProgress } from "./../../ui/content/chatgpt-progress.js";
 
 const singlefile = globalThis.singlefile;
 const bootstrap = globalThis.singlefileBootstrap;
@@ -48,7 +49,7 @@ const WAIT_FOR_USERSCRIPT_PROPERTY_NAME = "_singleFile_waitForUserScript";
 const ON_INIT_CAPTURE_EVENT_NAME = SINGLE_FILE_PREFIX + "on-init-capture";
 
 let processor, processing, downloadParser, openFileInfobar, scrollY, transform, overflow, lastStep;
-let conversationController;
+let conversationController, conversationProgress;
 
 setLabels({
 	EMBEDDED_IMAGE_BUTTON_MESSAGE,
@@ -95,6 +96,7 @@ async function onMessage(message) {
 			if (processor) {
 				processor.cancel();
 				conversationController?.abort();
+				closeConversationProgress(false);
 				ui.onEndPage();
 				if (openFileInfobar) {
 					openFileInfobar.cancel();
@@ -205,6 +207,7 @@ async function savePage(message) {
 				}
 			} finally {
 				ui.onEndPage();
+				closeConversationProgress(!taskEnded && !processor?.cancelled);
 			}
 		} else {
 			browser.runtime.sendMessage({ method: "ui.processCancelled" });
@@ -307,10 +310,13 @@ async function capturePage(message) {
 		bootstrap.pageInfo.processing = true;
 	}
 	processing = true;
+	let page;
 	try {
-		return await processPage(options);
+		page = await processPage(options);
+		return page;
 	} finally {
 		ui.onEndPage();
+		closeConversationProgress(Boolean(page) && !processor?.cancelled);
 		processing = false;
 		if (bootstrap) {
 			bootstrap.pageInfo.processing = false;
@@ -320,13 +326,14 @@ async function capturePage(message) {
 }
 
 async function processPage(options) {
+	clearConversationSummary();
 	const frames = singlefile.processors.frameTree;
 	const captureConversation = !options.selected && !options.frameId && !options.selectedElementsSelector && !options.saveRawPage &&
 		browser.runtime.getURL("").startsWith(MOZ_EXTENSION_PROTOCOL) && isChatGPTConversation(location.href, document);
 	if (!captureConversation) {
 		singlefile.helper.initDoc(document);
 	}
-	ui.onStartPage(options, cancelSave);
+	ui.onStartPage(options, cancelSave, !captureConversation);
 	lastStep = undefined;
 	const manifest = browser.runtime.getManifest();
 	options.applicationName = manifest.name;
@@ -444,20 +451,35 @@ async function processPage(options) {
 
 async function prepareChatGPTConversation(options) {
 	conversationController = new globalThis.AbortController();
+	const { signal } = conversationController;
 	try {
+		if (!options.silent) {
+			conversationProgress = startConversationProgress(signal, cancelSave);
+		}
 		ui.onCollectConversation(0, options);
-		const { content, url, turnCount } = await collectChatGPTConversation({
-			doc: document,
-			signal: conversationController.signal,
-			onProgress: count => ui.onCollectConversation(count, options)
+		const { content, url, turnCount, warnings } = await collectChatGPTConversation({
+			doc: document, signal,
+			onProgress(count) {
+				ui.onCollectConversation(count, options);
+				conversationProgress?.onProgress(count);
+			},
+			onPhase: conversationProgress?.onPhase,
+			onWarning: conversationProgress?.onWarning,
+			waitIfPaused: conversationProgress?.waitIfPaused
 		});
 		options.content = content;
 		options.url = url;
 		options.worklets = [];
 		ui.onCollectConversation(turnCount, options, true);
+		conversationProgress?.finishCollection(turnCount, warnings);
 	} finally {
 		conversationController = undefined;
 	}
+}
+
+function closeConversationProgress(completed) {
+	conversationProgress?.close(completed);
+	conversationProgress = undefined;
 }
 
 async function prepareLivePage(options, frames) {

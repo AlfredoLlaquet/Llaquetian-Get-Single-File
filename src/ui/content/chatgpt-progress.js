@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Llaquetian Get Single File, 2026-12-01.
+/* global document */
+
+import { createElement, getMessage, showInTopLayer } from "./content-ui.js";
+
+const phaseMessages = {
+	seeking: "chatCaptureSeeking",
+	waitingAtStart: "chatCaptureWaitingAtStart",
+	collecting: "chatCaptureCollecting",
+	waitingForMessages: "chatCaptureWaitingForMessages",
+	finalizing: "chatCaptureFinalizing"
+};
+let summaryHost;
+
+export function clearConversationSummary() {
+	summaryHost?.remove();
+	summaryHost = undefined;
+}
+
+function createPanel(tagName) {
+	const host = createElement(tagName, document.documentElement);
+	showInTopLayer(host);
+	const root = host.attachShadow({ mode: "open" });
+	const style = document.createElement("style");
+	style.textContent = `
+		aside { position: fixed; inset-block-start: 3.25rem; inset-inline-end: .75rem;
+			box-sizing: border-box; width: max-content; max-width: min(25rem, calc(100vw - 1.5rem));
+			max-height: 80vh; overflow: auto; padding: 12px 16px; border: 1px solid GrayText; border-radius: 8px;
+			z-index: 2147483647; color-scheme: light dark; color: CanvasText; background: Canvas;
+			box-shadow: 0 2px 12px #0003; font: 14px/1.45 system-ui, sans-serif; text-align: start; }
+		[role=status], summary { font-weight: 600; }
+		summary { cursor: pointer; }
+		details { margin-block-start: .4rem; }
+		ul { margin: .35rem 0; padding-inline-start: 1.4rem; }
+		button { margin-block-start: .5rem; margin-inline-end: .5rem; font: inherit; }
+	`;
+	const panel = document.createElement("aside");
+	panel.dir = getMessage("@@bidi_dir", "ltr");
+	root.append(style, panel);
+	return { host, panel };
+}
+
+function makeButton(labelKey, action) {
+	const button = document.createElement("button");
+	button.type = "button";
+	button.textContent = getMessage(labelKey);
+	button.onclick = action;
+	return button;
+}
+
+export function startConversationProgress(signal, onCancel) {
+	const { host, panel } = createPanel("singlefile-conversation-progress");
+	const status = document.createElement("div");
+	status.setAttribute("role", "status");
+	const count = document.createElement("div");
+	count.dataset.count = "";
+	const details = document.createElement("details");
+	const heading = document.createElement("summary");
+	heading.setAttribute("aria-live", "polite");
+	const list = document.createElement("ul");
+	details.hidden = true;
+	details.open = true;
+	details.append(heading, list);
+	const warnings = new Set();
+	let phase = "seeking", pause, resume;
+
+	const pauseButton = makeButton("pendingsPauseButton", () => {
+		if (pause) {
+			releasePause();
+		} else {
+			pause = new Promise(resolve => { resume = resolve; });
+		}
+		displayPhase();
+	});
+
+	function releasePause() {
+		resume?.();
+		pause = resume = undefined;
+	}
+
+	function displayPhase() {
+		status.textContent = getMessage(pause ? "chatCapturePaused" : phaseMessages[phase]);
+		pauseButton.textContent = getMessage(pause ? "pendingsResumeButton" : "pendingsPauseButton");
+	}
+
+	function onWarning(message) {
+		if (warnings.has(message)) {
+			return;
+		}
+		warnings.add(message);
+		const item = document.createElement("li");
+		item.textContent = message;
+		list.append(item);
+		details.hidden = false;
+		heading.textContent = getMessage("chatCaptureWarnings") + " (" + warnings.size + ")";
+	}
+
+	function onProgress(total) {
+		count.textContent = getMessage("logPanelConversation") + " · " + total;
+	}
+
+	signal.addEventListener("abort", releasePause, { once: true });
+	panel.append(status, count, details, pauseButton, makeButton("optionsCancelButton", onCancel));
+	displayPhase();
+	onProgress(0);
+	return {
+		onProgress,
+		onWarning,
+		onPhase(nextPhase) {
+			if (nextPhase != phase) {
+				phase = nextPhase;
+				displayPhase();
+			}
+		},
+		waitIfPaused() {
+			return pause?.then(() => signal.throwIfAborted());
+		},
+		finishCollection(total, messages) {
+			releasePause();
+			onProgress(total);
+			// A stalled message can finish loading on a later pass.
+			warnings.clear();
+			list.replaceChildren();
+			details.hidden = true;
+			messages.forEach(onWarning);
+			phase = "finalizing";
+			displayPhase();
+			pauseButton.hidden = true;
+		},
+		close(completed) {
+			signal.removeEventListener("abort", releasePause);
+			releasePause();
+			host.remove();
+			if (completed && warnings.size) {
+				const summary = createPanel("singlefile-conversation-summary");
+				summaryHost = summary.host;
+				summary.panel.append(count, details, makeButton("chatCaptureDismiss", clearConversationSummary));
+			}
+		}
+	};
+}
