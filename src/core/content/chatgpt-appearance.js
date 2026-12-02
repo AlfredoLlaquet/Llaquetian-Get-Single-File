@@ -2,19 +2,15 @@
 // Llaquetian Get Single File, 2026-12-01.
 /* global URL */
 
+import { blobDataURL, copyUserAttachments } from "./chatgpt-attachments.js";
+
 async function inlineBlob(url, doc, image, signal) {
 	try {
 		const response = await doc.defaultView.fetch(url, { signal });
 		if (!response.ok) {
 			throw new Error("Image is unavailable");
 		}
-		const blob = await response.blob();
-		return await new Promise((resolve, reject) => {
-			const reader = new doc.defaultView.FileReader();
-			reader.onload = () => resolve(reader.result);
-			reader.onerror = () => reject(reader.error);
-			reader.readAsDataURL(blob);
-		});
+		return await blobDataURL(await response.blob(), doc.defaultView);
 	} catch {
 		signal?.throwIfAborted();
 		// In Firefox a content script can sometimes draw a same-origin image even when it cannot read its blob.
@@ -208,7 +204,7 @@ export function newArchive(doc, first) {
 	const sheet = archive.createElement("style");
 	archive.head.prepend(charset, base, viewport);
 	archive.head.append(sheet);
-	const state = { doc, sheet, classes: new Map(), ...stylesheetResources(doc) };
+	const state = { doc, sheet, classes: new Map(), attachmentData: new Map(), ...stylesheetResources(doc) };
 	ARCHIVES.set(archive, state);
 	const win = doc.defaultView;
 	const surface = first?.closest("main,[role='main']") || doc.querySelector("main,[role='main']") || doc.body;
@@ -230,6 +226,9 @@ export function newArchive(doc, first) {
 	sheet.append("html{font-size:" + safeCSS(root.fontSize) + ";color-scheme:" + safeCSS(style.colorScheme) + "}\n" +
 		"body{" + safeCSS(cssText(properties)) + "}\n" +
 		"body>article{display:flow-root;margin:0;padding:0;border:0;min-width:0}\n" +
+		"[data-chatgpt-attachments]{display:flex;flex-direction:column;align-items:flex-end;gap:.5rem;margin-block:.5rem}\n" +
+		"[data-chatgpt-attachments]>div{max-width:100%;min-width:0;overflow-wrap:anywhere}\n" +
+		"[data-chatgpt-attachments] img{display:block;width:auto;max-width:100%;height:auto;object-fit:contain}\n" +
 		"footer[data-capture-warnings]{box-sizing:border-box;max-width:min(46rem,calc(100% - 2rem));margin:2rem auto;" +
 		"padding-block-start:1rem;border-block-start:1px solid color-mix(in srgb,currentColor 32%,transparent);overflow-wrap:anywhere}\n");
 	includeFonts(state, style.fontFamily);
@@ -453,7 +452,7 @@ function copyNode(source, context, insideMath = false, insideCitation = false) {
 	if (source.nodeType == 3) {
 		return archive.createTextNode(source.data);
 	}
-	if (source.nodeType != 1 || source.matches(DISCARD)) {
+	if (source.nodeType != 1 || context.omitted.has(source) || source.matches(DISCARD)) {
 		return;
 	}
 	if (source.matches("[role='group']") && source.querySelector("[data-testid$='turn-action-button']") && !source.querySelector(AUTHORED)) {
@@ -553,20 +552,17 @@ function wrapColumn(source, child, context) {
 	return { child, gap };
 }
 
-export async function snapshot(entry, archive, blobs, signal) {
+export async function snapshot(entry, archive, blobs, signal, previous) {
 	const state = ARCHIVES.get(archive);
-	const context = { archive, state, blobs, signal, turn: entry.node, win: state.doc.defaultView, styles: new WeakMap(), tableStyles: new WeakMap(), images: [] };
+	const context = { archive, state, blobs, signal, turn: entry.node, win: state.doc.defaultView, styles: new WeakMap(), tableStyles: new WeakMap(),
+		images: [], omitted: new Set(), missingAttachments: 0, pendingAttachments: 0 };
 	// Copy styles, nodes and canvas bytes synchronously from one mounted version of the message.
+	const uploads = entry.role == "user" && copyUserAttachments(entry.node, context, previous);
 	const copy = copyNode(entry.node, context);
-	if (!copy) {
+	const textLength = copy?.textContent.trim().length || 0;
+	if (!uploads && (!copy || !textLength && !copy.matches(MEDIA) && !copy.querySelector(MEDIA))) {
 		return;
 	}
-	const textLength = copy.textContent.trim().length;
-	const mediaCount = copy.querySelectorAll(MEDIA).length + Number(copy.matches(MEDIA));
-	if (!textLength && !mediaCount) {
-		return;
-	}
-	const { child, gap } = wrapColumn(entry.node, copy, context);
 	const article = archive.createElement("article");
 	article.setAttribute("data-message-author-role", entry.role);
 	article.setAttribute("aria-label", { user: "You", assistant: "ChatGPT" }[entry.role] || entry.role);
@@ -576,10 +572,16 @@ export async function snapshot(entry, archive, blobs, signal) {
 	if (entry.identity) {
 		article.setAttribute("data-message-id", entry.identity);
 	}
+	if (uploads) {
+		const prompt = entry.node.querySelector("[data-user-message-bubble],[data-message-author-role='user']") || entry.node;
+		article.append(wrapColumn(prompt, uploads.group, context).child);
+	}
+	const { child, gap } = wrapColumn(entry.node, copy || archive.createElement("div"), context);
 	if (gap) {
 		article.classList.add(ruleClass(state, "padding-top:" + gap + ";", ":not(:first-child)"));
 	}
 	article.append(child);
 	await Promise.all(context.images);
-	return { article, textLength, mediaCount };
+	const mediaCount = article.querySelectorAll(MEDIA).length;
+	return { article, textLength, mediaCount, attachments: uploads, missingAttachments: context.missingAttachments, pendingAttachments: context.pendingAttachments };
 }

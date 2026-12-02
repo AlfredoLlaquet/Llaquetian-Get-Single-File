@@ -31,9 +31,11 @@ If a message stays empty, ChatGPT is still writing, or the extension detects a g
 
 ## What goes into the file
 
-The file contains the displayed exchange in reading order. It follows the chat's light or dark appearance, message alignment and spacing, typography, and prompt bubbles. Your headings, code blocks, lists, tables, links and available inline images retain their place. Opening it in a different-sized window can change where lines wrap. Its browser tab uses the conversation title. Screen readers can identify each speaker without adding extra headings to the chat.
+The file contains the displayed exchange in reading order. It follows the chat's light or dark appearance, message alignment and spacing, typography, and prompt bubbles. Headings, code blocks, lists, tables, links and images within replies retain their place. Opening the file in a different-sized window can change where lines wrap. Its browser tab uses the conversation title. Screen readers can identify each speaker without adding extra headings to the chat.
 
-The archive follows the reply branch you have open. A different regenerated reply can be saved by selecting that branch and saving again. The conversation sidebar and unsent drafts are excluded. Linked downloads, unopened attachments, and interactive tools may still need the original website. An image preview and its underlying attachment are separate things.
+The saved file shows the pictures you attached directly above your message, in their original order. Any picture Firefox could read is available offline. If ChatGPT supplies only a preview, the file shows that preview.
+
+The archive follows the reply branch you have open. A different regenerated reply can be saved by selecting that branch and saving again. The conversation sidebar and unsent drafts are excluded. Opening a linked file or an interactive tool may still require the original website.
 
 ## Nerd Section
 
@@ -77,13 +79,15 @@ When Firefox lets the extension read a font's `@font-face` rules, the collector 
 
 The collector reads the rendered conversation in the open tab. It needs no separate API key or session token and makes no private conversation API request. It does not submit prompts, edit messages or read other conversations. The downloaded file can contain the conversation's source address along with everything displayed in the active branch.
 
-Images selected by Firefox are captured from their current source. Temporary blob images are copied while their URLs are valid when the browser permits it. The collector also attempts to preserve readable canvases and rendered math. SingleFile embeds ordinary accessible resources according to the active profile. Media that never renders, expired or inaccessible downloads, playable applications, and hidden reply branches cannot be reconstructed from their preview alone. Links to external pages keep their destinations.
+The collector groups uploaded images with the user message that owns them. Each available picture appears once, before the message text. An image-only message keeps its own place in the exchange. Images within replies stay at their original positions. Firefox supplies the selected image source, which can be a preview. Temporary blob images are copied while their URLs are valid when the browser permits it. The collector also attempts to preserve readable canvases and rendered math. SingleFile embeds ordinary accessible resources according to the active profile. Media that never renders, expired or inaccessible downloads, playable applications, and hidden reply branches cannot be reconstructed from their preview alone. Links to external pages keep their destinations.
+
+For an upload, the collector prefers a readable image file linked by the attachment. If that file is unavailable, it tries the displayed preview. Pictures retain their proportions and shrink to fit the archive window. A visible upload that is still loading gets up to 15 seconds to reveal its source. The collector reuses image data during the save and retries a temporary network failure once. If it cannot recover either the image or its preview, it keeps the available name or link and includes the omission in **Capture notes**.
 
 The default destination is a local download. Existing SingleFile profiles can select compression, the page editor, or an external destination such as Google Drive or WebDAV. The fork uses the selected profile. It adds no new Firefox permissions for ChatGPT capture. [Upstream privacy policy](https://github.com/gildas-lormeau/SingleFile/blob/main/privacy.md) · [SingleFile documentation](https://github.com/gildas-lormeau/SingleFile#readme).
 
 ### Build, verification, and maintenance
 
-Fork version **1.43.0.2** updates the first fork build, **1.43.0.1**. Both derive from SingleFile **1.43.0** at revision **3b7679f** with the locked **single-file-core 1.21.0**. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The current npm package version is `1.43.0-llaquetian.2`. Firefox loads the checked-in runtime from `lib/`. An ordinary installation from this repository needs no compiler, Node.js, or terminal.
+Fork version **1.43.0.3** updates **1.43.0.2** with inline image attachments. It derives from SingleFile **1.43.0** at revision **3b7679f** with the locked **single-file-core 1.21.0**. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The current npm package version is `1.43.0-llaquetian.3`. Firefox loads the checked-in runtime from `lib/`. An ordinary installation from this repository needs no compiler, Node.js, or terminal.
 
 This distribution is unsigned. A persistent installation in standard Firefox requires a Mozilla-signed build of this fork. [Mozilla's installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/).
 
@@ -107,12 +111,16 @@ The build uses the dependency lockfile and Rollup. It produces `singlefile-exten
 
 #### Running the Firefox tests
 
-The end-to-end tests drive Firefox's actual toolbar and open the downloaded HTML. They require Python, Selenium 4.54 or later, OpenSSL, Firefox and geckodriver 0.37.1 or later. They serve synthetic conversations on the loopback interface in a disposable profile. One suite exercises scrolling and recovery. The other compares live and offline colors, type and element positions in both themes and at two window widths. [Scroll and recovery tests](test/firefox-chatgpt.py) · [Appearance tests](test/firefox-chatgpt-appearance.py).
+The end-to-end tests drive Firefox's actual toolbar and open the downloaded HTML. They require Python, Selenium 4.54 or later, OpenSSL, Firefox and geckodriver 0.37.1 or later. They serve synthetic conversations on the loopback interface in a disposable profile. The scroll suite includes an `attachments` case that checks which message owns each uploaded picture, its order, and its offline display. The appearance suite compares live and offline colors, type and element positions in both themes and at two window widths. [Scroll and recovery tests](test/firefox-chatgpt.py) · [Appearance tests](test/firefox-chatgpt-appearance.py).
 
 ```sh
 python3 test/firefox-chatgpt.py singlefile-extension-firefox.zip
 python3 test/firefox-chatgpt-appearance.py singlefile-extension-firefox.zip
 ```
+
+#### Version 1.43.0.3 on Firefox 160.0
+
+The attachment test saved all 24 messages in a conversation that mounted at most six at once. With Firefox offline, the file showed all 11 available uploads above their nine prompts, in order, at window widths of 1,050 and 480 pixels. The two unavailable images kept their labels or links and appeared in the capture notes. Images inside replies and an ordinary link to a PNG kept their original positions.
 
 #### Version 1.43.0.2 on Firefox 160.0
 
@@ -154,6 +162,7 @@ Both 500-message downloads preserved seven 60-paragraph replies and four identic
 | --- | --- |
 | [Conversation collector](src/core/content/chatgpt-conversation.js) | Site recognition, scrolling, message identity, order checks and recovery |
 | [Archive appearance](src/core/content/chatgpt-appearance.js) | Copies the mounted conversation, its presentation and available media into the offline document |
+| [Image attachments](src/core/content/chatgpt-attachments.js) | Recognizes uploaded pictures and image files, reads their available sources, and places them above their own prompt |
 | [Content save path](src/core/content/content.js) | Selects the capture mode and passes the result to SingleFile |
 | [ChatGPT progress panel](src/ui/content/chatgpt-progress.js) | Reports the current phase, counts messages, accepts pause, resume and cancel, and summarizes warnings |
 | [Extension manifest](manifest.json) | Declares the Firefox identity, permissions, browser actions, and entry points |

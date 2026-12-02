@@ -412,6 +412,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 	const origin = initialEntries.find(entry => entry.key);
 	const records = new Map(), blobs = new Map(), scanned = new WeakMap();
 	const pending = new Map(), reservedShells = new Map(), furniture = new Set(), ordinals = new Set();
+	const waitingForUploads = new Map();
 	let sawPermanentEmpty = false;
 	const archive = newArchive(doc, first);
 	const observer = new win.MutationObserver(changes => {
@@ -425,8 +426,8 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 		}
 	});
 	observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true,
-		attributeFilter: ["src", "srcset", "aria-busy", "data-message-complete", "data-is-streaming", "data-message-streaming",
-			"data-testid", "data-message-id", "data-turn-id", "data-turn", "data-content-search-unit-key", "data-chatgpt-search-unit-key",
+		attributeFilter: ["src", "srcset", "data-src", "href", "download", "aria-busy", "data-message-complete", "data-is-streaming", "data-message-streaming",
+			"aria-label", "data-testid", "data-message-id", "data-turn-id", "data-turn", "data-content-search-unit-key", "data-chatgpt-search-unit-key",
 			"data-chatgpt-search-message-ids", "data-talvt-turn-state"] });
 
 	async function settle() {
@@ -468,7 +469,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 					scanned.set(node, state); // A change during an asynchronous snapshot must invalidate this entry.
 					let copy;
 					try {
-						copy = await snapshot(entry, archive, blobs, signal);
+						copy = await snapshot(entry, archive, blobs, signal, record);
 					} catch {
 						await checkpoint();
 						copy = plainSnapshot(entry, archive);
@@ -477,6 +478,9 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 					await checkpoint(); // A blob read or a pause can outlive the original conversation.
 					state.empty = !copy;
 					if (copy) {
+						if (copy.missingAttachments > copy.pendingAttachments) {
+							announce("image-loading", "An attached image could not be opened. Capture is continuing with the rest of the conversation.");
+						}
 						furniture.delete(key);
 						const shell = reservedShells.get(entry.turnKey);
 						if (shell && shell != key) {
@@ -503,6 +507,18 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 					if (!sequence.includes(key)) {
 						sequence.push(key);
 					}
+				}
+				if (record?.pendingAttachments && entry.onScreen && waitForMessages) {
+					if (!waitingForUploads.has(key)) {
+						waitingForUploads.set(key, now());
+					}
+					if (now() - waitingForUploads.get(key) < READY_WAIT) {
+						waiting = true;
+					} else {
+						announce("image-loading", "An attached image could not be opened. Capture is continuing with the rest of the conversation.");
+					}
+				} else if (!record?.pendingAttachments) {
+					waitingForUploads.delete(key);
 				}
 				if (!record && state.empty && !busy && (["tool", "system", "developer"].includes(entry.role) ||
 					node.querySelector("[data-message-content-controls],[role='toolbar']") && !node.querySelector("[data-message-author-role],[data-user-message-bubble],[data-response-body]"))) {
@@ -668,6 +684,11 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 			warn("initial", "Some messages visible before scrolling could not be collected.");
 		}
 		const ordered = orderedMessages(records, ordinals, warn);
+		const unavailableImages = ordered.reduce((count, record) => count + (record.missingAttachments || 0), 0);
+		if (unavailableImages) {
+			warn("images", unavailableImages + " attached image" + (unavailableImages == 1 ? " could" : "s could") +
+				" not be embedded. The archive keeps the available labels or links with their messages.");
+		}
 		for (const record of ordered) {
 			archive.body.append(record.article);
 		}

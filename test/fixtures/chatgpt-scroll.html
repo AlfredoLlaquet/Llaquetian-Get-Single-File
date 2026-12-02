@@ -10,6 +10,9 @@
 	.row { height: 160px; box-sizing: border-box }
 	p, h4, pre, table, ol { margin: 0; padding: 0 }
 	img { height: 8px; width: 8px }
+	.upload-strip { display: flex; gap: 4px }
+	.upload-strip button { width: 32px; height: 32px; padding: 0; overflow: hidden }
+	.upload-strip img { width: 32px; height: 32px; object-fit: cover }
 	.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>
 <aside>Sidebar-only text</aside>
@@ -31,6 +34,9 @@
 	let batches = 0;
 	let pendingPrepend, pendingRender;
 	let previousBlob;
+	let pendingUpload, uploadReady = false;
+	let pendingPair, pairChanged = false;
+	const fileForRetry = mode === "attachments" ? "/fixture-retry.png?capture=" + crypto.randomUUID() : "";
 	let maxMounted = 0;
 	let tallest = 0;
 	if (reverse) {
@@ -73,7 +79,100 @@
 				'<img src="/fixture.svg" alt="Fixture image">';
 		}
 		if (index === 15) html += '<img data-ephemeral alt="Generated fixture">';
+		if (mode === "attachments" && index === 1) {
+			html += '<img src="/fixture.svg" alt="Illustration in the answer"><p>Text below the illustration.</p>';
+		}
+		if (mode === "attachments" && index === 12) {
+			html += '<p>Inline diagram: <img alt="Diagram inside the message" src="/fixture.svg"> end.</p>' +
+				'<a href="/reference-only.png">Link to another page</a>' +
+				'<blockquote data-message-author-role="assistant"><p>Quoted reply: <span class="group/message-image">' +
+				'<img src="/fixture.svg" alt="Quoted reply illustration"></span> end of reply.</p></blockquote>';
+		}
 		return html;
+	}
+
+	function addUploads(turn, index) {
+		const author = turn.querySelector("[data-message-author-role=user]");
+		const strip = document.createElement("div");
+		strip.className = "upload-strip";
+		const file = "/backend-api/estuary/content?id=file-test-landscape";
+		const landscape = '<div class="group/message-image"><button type="button" aria-haspopup="dialog" aria-label="Open image 1">' +
+			'<picture><source srcset="' + file + '"><img src="/fixture.svg" alt="Uploaded image"></picture></button></div>';
+		if (index === 0) {
+			// A strip rendered after the bubble, outside the author wrapper. Both controls have thumbnail crops.
+			strip.innerHTML = landscape + '<div class="group/message-image"><button type="button" aria-haspopup="dialog" aria-label="Open image 2">' +
+				'<img data-upload-blob alt="Uploaded image"></button></div>';
+			const blob = new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="90" height="180"><rect width="90" height="180" fill="navy"/></svg>'],
+				{type: "image/svg+xml"});
+			strip.querySelector("[data-upload-blob]").src = URL.createObjectURL(blob);
+			turn.append(strip);
+			turn.insertAdjacentHTML("beforeend", '<div role="toolbar"><button><img src="/fixture.svg" alt="Upload toolbar icon"></button></div>');
+		} else if (index === 2) {
+			author.replaceChildren(); // An image can be the entire prompt.
+			strip.innerHTML = '<div class="group/message-image"><img src="' + file + '" alt="Fotografía adjunta"></div>';
+			author.append(strip);
+		} else if (index === 4) {
+			// No preview element: the page exposes an image download and an ordinary file in the same turn.
+			strip.innerHTML = '<a data-testid="file-attachment" download="diagram.png" href="' + file + '">diagram.png</a>' +
+				'<a data-testid="file-attachment" href="/notes.pdf"><img src="/fixture.svg" alt="PDF file icon">notes.pdf</a>';
+			author.append(strip);
+		} else if (index === 6) {
+			strip.innerHTML = '<a data-testid="file-attachment" download="missing.png" href="/expired/missing.png">missing.png</a>';
+			author.append(strip);
+		} else if (index === 8 || index === 10) {
+			// A file card exposes both a preview and a linked original. One original has expired.
+			const original = index === 8 ? "/expired/full.png" : file;
+			const preview = index === 8 ? file : "/fixture.svg";
+			strip.innerHTML = '<a data-testid="image-attachment" download="landscape.png" href="' + original +
+				'"><img src="' + preview + '" alt="landscape.png"></a>';
+			author.append(strip);
+		} else if (index === 14) {
+			// A picture's source selectors share a button with its img. Moving the image must empty the frame.
+			strip.innerHTML = landscape;
+			strip.querySelector("button").id = "original-upload-frame";
+			author.append(strip);
+		} else if (index === 16) {
+			// This row is first mounted on the downward sweep. The prompt is readable before the picture exists.
+			const preview = '<img src="' + file + '" alt="Delayed upload">';
+			strip.innerHTML = '<div class="group/message-image" data-fixture-pending-upload>' + (uploadReady ? preview :
+				'<div title="Loading image"><svg class="animate-spin" width="12" height="12" aria-hidden="true"><circle r="4"/></svg></div>') + '</div>';
+			author.append(strip);
+			if (!pendingUpload && !uploadReady) {
+				pendingUpload = setTimeout(() => {
+					uploadReady = true;
+					const current = rows.querySelector("[data-fixture-pending-upload]");
+					if (current) current.innerHTML = preview;
+					document.documentElement.dataset.uploadHydrated = "true";
+				}, 2100);
+			}
+		} else if (index === 18) {
+			strip.innerHTML = '<a data-testid="file-attachment" download="recovered.png" href="' + fileForRetry + '">recovered.png</a>';
+			author.append(strip);
+		} else if (index === 20) {
+			author.append(strip);
+			// Two visits expose complementary uploads. The full prompt appears with the second image.
+			strip.setAttribute("data-fixture-upload-pair", "");
+			function paintPair(current) {
+				current.querySelector("p").textContent = pairChanged ? "Message 21" : "Mess";
+				const placeholder = '<span title="Loading image"><svg width="12" height="12" aria-hidden="true"><circle r="4"/></svg></span>';
+				const first = pairChanged ? placeholder : '<img src="' + file + '" alt="">';
+				const second = pairChanged ? '<img src="/overlap-portrait.svg" alt="Second upload">' : placeholder;
+				current.querySelector("[data-fixture-upload-pair]").innerHTML =
+					'<span data-testid="image-thumbnail-static-wrapper">' + first + '</span><div class="group/message-image">' + second + '</div>';
+			}
+			paintPair(turn);
+			if (!pendingPair && !pairChanged) {
+				pendingPair = setTimeout(() => {
+					pairChanged = true;
+					const current = rows.querySelector("[data-testid='conversation-turn-21']");
+					if (current) paintPair(current);
+					document.documentElement.dataset.pairChangedWhileMounted = String(!!current);
+				}, 2200);
+			}
+		} else if (index === 22) {
+			strip.innerHTML = '<div class="group/message-image"><div role="img" aria-label="Diagrama no disponible"></div></div>';
+			author.append(strip);
+		}
 	}
 
 	function messageRow(tag, index) {
@@ -162,6 +261,7 @@
 			turn.innerHTML = '<div data-message-author-role="' + role + '" data-message-id="message-' + index +
 				'"><div class="markdown">' + body(index) + '</div></div>';
 		}
+		if (mode === "attachments" && role === "user") addUploads(turn, index);
 		return turn;
 	}
 
@@ -200,6 +300,7 @@
 			}
 			nodes.push(spacer(offsets[total] - offsets[last]));
 		}
+		for (const image of rows.querySelectorAll("img[data-upload-blob]")) URL.revokeObjectURL(image.src);
 		rows.replaceChildren(...nodes);
 		if (previousBlob) URL.revokeObjectURL(previousBlob);
 		updateImages();
@@ -217,7 +318,7 @@
 	}
 
 	function updateStats() {
-		const mounted = rows.querySelectorAll(".row:has(p)");
+		const mounted = rows.querySelectorAll(mode === "attachments" ? ".row" : ".row:has(p)");
 		maxMounted = Math.max(maxMounted, mounted.length);
 		for (const row of mounted) tallest = Math.max(tallest, row.offsetHeight);
 		document.documentElement.dataset.maxMounted = maxMounted;

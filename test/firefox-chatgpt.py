@@ -6,7 +6,8 @@ With no layouts selected, the harness runs every case. To exercise large convers
 only, append window-500 reverse-500. Both mix short messages with 60-paragraph replies.
 The reverse timeline reveals its oldest 450 messages in nine asynchronous batches.
 Use accessories disclosure mixed for busy controls, disclosure-only answers and a
-conversation with multiple missing or empty turns. All chat text is synthetic.
+conversation with multiple missing or empty turns. Use attachments to check uploaded
+images after reopening the archive offline. All chat text is synthetic.
 """
 
 import os
@@ -34,7 +35,7 @@ LARGE_CASES = {"window-500", "reverse-500"}
 CASE_LENGTHS = {"long": 120, "mixed": 72, "window-500": 500, "reverse-500": 500}
 CHANGED_CHATS = {"navigate", "navigate-late", "branch"}
 STANDARD_SAVES = {"ordinary", "selection", "frame"}
-WARNED_CASES = CHANGED_CHATS | {"gap", "empty", "busy", "incomplete", "anonymous", "stream", "stream-late", "mixed"}
+WARNED_CASES = CHANGED_CHATS | {"gap", "empty", "busy", "incomplete", "anonymous", "stream", "stream-late", "mixed", "attachments"}
 
 
 class FixtureHandler(BaseHTTPRequestHandler):
@@ -54,6 +55,21 @@ class FixtureHandler(BaseHTTPRequestHandler):
         elif path == "/fixture.svg":
             mime = "image/svg+xml"
             data = b'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>'
+        elif path == "/overlap-portrait.svg":
+            mime = "image/svg+xml"
+            data = b'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="240"><rect width="160" height="240" fill="navy"/></svg>'
+        elif path == "/fixture-retry.png":
+            with self.server.retry_lock:
+                first = self.path not in self.server.retry_requests
+                self.server.retry_requests.add(self.path)
+            if first:
+                self.send_response(503)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
+            mime, data = "image/png", FIXTURE.with_name("chatgpt-upload.png").read_bytes()
+        elif self.path in ("/backend-api/estuary/content?id=file-test-landscape", "/reference-only.png"):
+            mime, data = "image/png", FIXTURE.with_name("chatgpt-upload.png").read_bytes()
         else:
             self.send_error(404)
             return
@@ -77,6 +93,8 @@ def start_server(directory, fixture=FIXTURE, resources=None):
     server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
     server.fixture = fixture
     server.resources = resources or {}
+    server.retry_lock = threading.Lock()
+    server.retry_requests = set()
     server.socket = context.wrap_socket(server.socket, server_side=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
@@ -117,7 +135,94 @@ def click_toolbar(driver, extension_id):
         """, extension_id)
 
 
+def verify_attachments(driver, filename, origin, summary_warnings):
+    landscape = (720, 288)
+    expected = {1: [landscape, (90, 180)], 2: [(8, 8)], 3: [landscape], 5: [landscape], 8: [(8, 8)],
+                9: [landscape], 11: [landscape], 13: [(8, 8), (8, 8)], 15: [landscape], 16: [(12, 12)],
+                17: [landscape], 19: [landscape], 21: [landscape, (160, 240)]}
+    window = driver.get_window_size()
+    with driver.context("chrome"):
+        previous = driver.execute_script("const old = Services.io.offline; Services.io.offline = true; return old")
+    try:
+        driver.get(filename.as_uri())
+        notes = driver.execute_script("return [...document.querySelectorAll('footer[data-capture-warnings] li')].map(li => li.textContent)")
+        assert notes == summary_warnings, (notes, summary_warnings)
+        assert driver.execute_script("return [...document.querySelectorAll('article img')].every(img => img.complete && img.naturalWidth)"), \
+            "The archive contains a broken image element"
+        for width in (1050, 480):
+            driver.set_window_size(width, 800)
+            rows = driver.execute_script("""
+                return [...document.querySelectorAll("article[data-message-author-role]")].map(article => {
+                    const paragraphs = [...article.querySelectorAll("p")];
+                    const prompt = paragraphs.find(p => /^(?:Message \\d+|Repeat this question\\.)$/.test(p.textContent));
+                    // A miniature PDF icon can remain inside its own card.
+                    const images = [...article.querySelectorAll("img")].filter(img => img.naturalWidth && !img.closest("a[href$='/notes.pdf']")).map(img => {
+                        const rect = img.getBoundingClientRect();
+                        const above = !prompt || (img.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+                            rect.bottom <= prompt.getBoundingClientRect().top + 1;
+                        let clipped = false;
+                        for (let box = img.parentElement; box && box !== article; box = box.parentElement) {
+                            const style = getComputedStyle(box), frame = box.getBoundingClientRect();
+                            if (/^(clip|hidden)$/.test(style.overflowX) && (rect.left < frame.left-1 || rect.right > frame.right+1) ||
+                                /^(clip|hidden)$/.test(style.overflowY) && (rect.top < frame.top-1 || rect.bottom > frame.bottom+1)) {
+                                clipped = true;
+                            }
+                        }
+                        return {size: [img.naturalWidth, img.naturalHeight], w: rect.width, h: rect.height,
+                            left: rect.left, right: rect.right, above: !!above, clipped,
+                            embedded: img.complete && img.currentSrc.startsWith("data:image/")};
+                    });
+                    return {id: article.getAttribute("data-testid"), role: article.getAttribute("data-message-author-role"),
+                        prompt: prompt?.textContent, links: [...article.querySelectorAll("a[href]")].map(a => a.href),
+                        text: article.textContent, images, width: document.documentElement.clientWidth};
+                });
+            """)
+            assert len(rows) == 24, f"Expected 24 turns including an image-only prompt, got {len(rows)}"
+            for n, row in enumerate(rows, 1):
+                assert row["id"] == f"conversation-turn-{n}" and row["role"] == ("user" if n % 2 else "assistant"), row
+                prompt = "Repeat this question." if n in (5, 19) else f"Message {n}"
+                assert row["prompt"] == (None if n == 3 else prompt), row
+                sizes = [tuple(img["size"]) for img in row["images"]]
+                assert sizes == expected.get(n, []), f"Turn {n}: expected {expected.get(n, [])}, found {sizes}"
+                for img in row["images"]:
+                    assert img["embedded"], f"Turn {n}: image needs an external resource"
+                    if n in (1, 3, 5, 9, 11, 15, 17, 19, 21):
+                        w, h = img["size"]
+                        assert img["above"] and not img["clipped"], f"Turn {n}: hidden or below the prompt: {img}"
+                        assert img["w"] >= 0.75 * min(w, row["width"] - 40), f"Turn {n}: thumbnail only: {img}"
+                        assert img["left"] >= -1 and img["right"] <= row["width"] + 1, f"Turn {n}: overflow: {img}"
+                        assert abs(img["h"] - img["w"] * h / w) < 1.1, f"Turn {n}: wrong aspect ratio: {img}"
+            assert origin + "/notes.pdf" in rows[4]["links"] and "notes.pdf" in rows[4]["text"], rows[4]
+            assert origin + "/expired/missing.png" in rows[6]["links"] and "missing.png" in rows[6]["text"], rows[6]
+            assert origin + "/reference-only.png" in rows[12]["links"]
+            assert "Diagrama no disponible" in rows[22]["text"], "A failed upload with no URL lost the label the page displayed"
+            assert driver.execute_script("""
+                const frame = document.getElementById("original-upload-frame")?.getBoundingClientRect();
+                return !frame || !frame.width || !frame.height;
+            """), "The empty thumbnail frame still takes up space beneath the uploaded image"
+            assert driver.execute_script("""
+                const answer = document.querySelector("article[data-testid='conversation-turn-2']");
+                const [first, last] = answer.querySelectorAll("p"), image = answer.querySelector("img");
+                const userDiagram = document.querySelector("img[alt='Diagram inside the message']");
+                const quoted = document.querySelector("blockquote[data-message-author-role='assistant'] img[alt='Quoted reply illustration']");
+                return first.textContent === "Message 2" && last.textContent === "Text below the illustration." &&
+                    (first.compareDocumentPosition(image) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+                    (image.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+                    userDiagram?.parentElement.textContent === "Inline diagram:  end." &&
+                    quoted?.closest("p").textContent === "Quoted reply:  end of reply." &&
+                    !document.querySelector("img[alt='Upload toolbar icon']");
+            """), "A regular inline illustration moved or the upload toolbar icon was included"
+        assert len(notes) == 1 and "2 attached images" in notes[0].lower(), notes
+        return list(range(1, len(rows) + 1))
+    finally:
+        driver.set_window_size(window["width"], window["height"])
+        with driver.context("chrome"):
+            driver.execute_script("Services.io.offline = arguments[0]", previous)
+
+
 def verify_archive(driver, filename, origin, count, mode, summary_warnings):
+    if mode == "attachments":
+        return verify_attachments(driver, filename, origin, summary_warnings)
     driver.get(filename.as_uri())
     bodies = driver.execute_script("""
         return [...document.querySelectorAll("article[data-message-author-role]")].map(article => [
@@ -318,11 +423,11 @@ def run_case(driver, extension_id, origin, downloads, mode):
     if mode in CHANGED_CHATS or mode == "stream-late":
         interrupt_capture(driver, mode)
     click_toolbar(driver, extension_id)
-    if mode.startswith("stream"):
+    if mode.startswith("stream") or mode == "attachments":
         live_warning = wait.until(lambda d: d.execute_script("""
             return document.querySelector("singlefile-conversation-progress")?.shadowRoot?.querySelector("details:not([hidden]) li")?.textContent;
         """), f"{mode}: no warning while capture was still running")
-        assert "respond" in live_warning.lower(), live_warning
+        assert ("image" if mode == "attachments" else "respond") in live_warning.lower(), live_warning
     if mode == "no-messages":
         error = wait.until(capture_error)
         assert "message" in error.lower(), error
@@ -337,6 +442,9 @@ def run_case(driver, extension_id, origin, downloads, mode):
         filename = wait_for_file(driver, downloads, before, wait, mode)
         if mode in CHANGED_CHATS or mode == "stream-late":
             assert driver.execute_script("return document.documentElement.dataset.fixtureInterrupted") == "true"
+        if mode == "attachments":
+            assert driver.execute_script("return document.documentElement.dataset.uploadHydrated") == "true"
+            assert driver.execute_script("return document.documentElement.dataset.pairChangedWhileMounted") == "true"
         if mode in CHANGED_CHATS:
             if mode != "branch":
                 assert driver.current_url.endswith("/c/different-conversation")
@@ -368,7 +476,7 @@ def main():
     package = Path(sys.argv[1]).resolve(strict=True)
     modes = sys.argv[2:] or ["window", "shells", "hydrate", "reverse", "transcript", "long", "window-500", "reverse-500",
                             "gap", "empty", "busy", "incomplete", "completing", "anonymous", "tool", "accessories", "stream", "stream-late",
-                            "disclosure", "mixed", "no-messages", "cancel", "navigate", "navigate-late", "branch", "ordinary", "selection", "frame"]
+                            "disclosure", "attachments", "mixed", "no-messages", "cancel", "navigate", "navigate-late", "branch", "ordinary", "selection", "frame"]
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         downloads = root / "downloads"
