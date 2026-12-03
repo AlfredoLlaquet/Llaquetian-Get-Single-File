@@ -5,7 +5,7 @@
 	},
 	"commandSaveSelectedTabs": {
 		"message": "儲存所選分頁或其選取的內容",
-		"description": "Command (Ctrl+Shift+Y): 'Save the selected tabs or their selected contents'"
+		"description": "Command (Ctrl+Alt+E): 'Save the selected tabs or their selected contents'"
 	},
 	"commandSaveAllTabs": {
 		"message": "儲存所有分頁",
@@ -1166,7 +1166,7 @@
 		"description": "Text of the prompt asking to confirm the file name before a page is saved"
 	},
 	"promptFilenameConflict": {
-		"message": "Filename conflict, please enter a new filename",
+		"message": "檔案名稱衝突，請輸入新的檔案名稱",
 		"description": "Text of the prompt asking for a new file name when a file with the same name exists"
 	},
 	"topPanelError": {
@@ -1278,7 +1278,7 @@
 		"description": "Title of the button 'Edit the infobar message' in the editor, also the text of the prompt asking for the message"
 	},
 	"editorPasswordPrompt": {
-		"message": "Please enter the password to view the page",
+		"message": "請輸入密碼以檢視頁面",
 		"description": "Text of the prompt asking for the password of a protected page opened in the editor"
 	},
 	"editorCutInnerPage": {

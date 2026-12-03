@@ -5,7 +5,7 @@
 	},
 	"commandSaveSelectedTabs": {
 		"message": "Zapisz wybrane karty lub ich wybraną zawartość",
-		"description": "Command (Ctrl+Shift+Y): 'Save the selected tabs or their selected contents'"
+		"description": "Command (Ctrl+Alt+E): 'Save the selected tabs or their selected contents'"
 	},
 	"commandSaveAllTabs": {
 		"message": "Zapisz wszystkie karty",

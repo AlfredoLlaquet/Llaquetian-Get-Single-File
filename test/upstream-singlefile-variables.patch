@@ -1,0 +1,29 @@
+diff --git a/extension/specs/singlefile-variables.spec.mjs b/extension/specs/singlefile-variables.spec.mjs
+index 8fc63b91f15c18166d1caf6127d279cccbd12837..97fbc3a012aab4d2e6f142802e00e47b6931048b 100644
+--- a/extension/specs/singlefile-variables.spec.mjs
++++ b/extension/specs/singlefile-variables.spec.mjs
+@@ -12,0 +13 @@
++import { readFileSync } from "node:fs";
+@@ -18,2 +18,0 @@ const TEMPLATE = "[{singlefile-name}] [{singlefile-version}] [{singlefile-url}]"
+-// the version is the one of the manifest, whatever it is: the spec only asks for a version number
+-const EXPECTED_INFO = /info: \[SingleFile\] \[\d+\.\d+\.\d+\] \[https:\/\/www\.getsinglefile\.com\]/;
+@@ -24,0 +24,2 @@ export async function run({ session, fixtures, test }) {
++	const manifest = JSON.parse(readFileSync(join(session.extensionPath, "manifest.json"), "utf8"));
++	const expectedInfo = `info: [${manifest.name}] [${manifest.version}] [https://www.getsinglefile.com]`;
+@@ -33 +34 @@ export async function run({ session, fixtures, test }) {
+-				return infoProblem(readSavedPage(await waitForDownload(session.downloadDir)));
++				return infoProblem(readSavedPage(await waitForDownload(session.downloadDir)), expectedInfo);
+@@ -47 +48 @@ export async function run({ session, fixtures, test }) {
+-				return infoProblem(readSavedPage(join(session.downloadDir, names.find(fileName => fileName.includes(page.title)))));
++				return infoProblem(readSavedPage(join(session.downloadDir, names.find(fileName => fileName.includes(page.title)))), expectedInfo);
+@@ -57,2 +58,4 @@ export async function run({ session, fixtures, test }) {
+-function infoProblem(content) {
+-	if (EXPECTED_INFO.test(content)) {
++function infoProblem(content, expectedInfo) {
++	const start = content.indexOf("info:");
++	const info = start == -1 ? null : content.slice(start, content.indexOf("-->", start)).trimEnd();
++	if (info === expectedInfo) {
+@@ -61,2 +64 @@ function infoProblem(content) {
+-	const start = content.indexOf("info:");
+-	return "the header comment holds " + JSON.stringify(start == -1 ? null : content.slice(start, content.indexOf("-->", start)));
++	return "the header comment holds " + JSON.stringify(info);

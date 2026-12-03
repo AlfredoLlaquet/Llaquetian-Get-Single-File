@@ -5,7 +5,7 @@
 	},
 	"commandSaveSelectedTabs": {
 		"message": "Sauver les onglets sélectionnés ou leurs contenus sélectionnés",
-		"description": "Command (Ctrl+Shift+Y): 'Save the selected tabs or their selected contents'"
+		"description": "Command (Ctrl+Alt+E): 'Save the selected tabs or their selected contents'"
 	},
 	"commandSaveAllTabs": {
 		"message": "Sauver tous les onglets",

@@ -9,7 +9,7 @@
 		"64": "src/ui/resources/icon_64.png",
 		"128": "src/ui/resources/icon_128.png"
 	},
-	"version": "1.43.0.3",
+	"version": "1.44.0.1",
 	"description": "__MSG_extensionDescription__",
 	"content_scripts": [
 		{
@@ -80,6 +80,10 @@
 	},
 	"commands": {
 		"save-selected-tabs": {
+			"suggested_key": {
+				"default": "Ctrl+Alt+E",
+				"mac": "MacCtrl+Alt+E"
+			},
 			"description": "__MSG_commandSaveSelectedTabs__"
 		},
 		"save-all-tabs": {

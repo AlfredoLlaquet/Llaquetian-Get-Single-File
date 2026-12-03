@@ -5,7 +5,7 @@
 	},
 	"commandSaveSelectedTabs": {
 		"message": "Save the selected tabs or their selected contents",
-		"description": "Command (Ctrl+Shift+Y): 'Save the selected tabs or their selected contents'"
+		"description": "Command (Ctrl+Alt+E): 'Save the selected tabs or their selected contents'"
 	},
 	"commandSaveAllTabs": {
 		"message": "Save all tabs",

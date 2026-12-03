@@ -18,9 +18,13 @@ You’ll find **Llaquetian Get Single File** in Firefox’s **Extensions** menu.
 
 [Download for Firefox][firefox-download] to get the latest ZIP. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select the new ZIP. Refresh any open ChatGPT conversation before saving it.
 
+If you previously assigned your own shortcut to **Save the selected tabs or their selected contents**, Firefox keeps that choice when you update.
+
 [firefox-download]: https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Firefox.zip
 
 ## Save a conversation
+
+Press **Ctrl+Alt+E** (**Control+Option+E** on a Mac) to save the current tab or a group of selected tabs. In each tab, the shortcut saves the highlighted content. When nothing is highlighted, it saves the whole page, including the full conversation on a supported ChatGPT page.
 
 1. Open a conversation or its shared link in desktop Firefox. For a complete copy of the latest reply, give ChatGPT time to finish writing it. You can start anywhere in the conversation.
 2. Click **Llaquetian Get Single File** and keep the tab in front. **Scrolling to chat start** means it is going back through the chat. At the top, **Waiting for earlier messages to load** explains why the chat can sit still for several seconds. The panel counts messages as the extension collects them from top to bottom. **Preparing the HTML file** means collection has finished. A chat with hundreds of messages can take a few minutes.
@@ -43,7 +47,7 @@ The archive follows the reply branch you have open. A different regenerated repl
 
 The conversation collector runs on desktop Firefox. The toolbar button and a manual full-page save invoke it on eligible ChatGPT pages. A shortcut that saves a selection will use the collector when there is no selection. Explicit selection, frame, CSS-selector, and raw-page captures keep their SingleFile meanings. Automatic saves have their own upstream capture path. Whole-page saves on ordinary websites continue to use SingleFile.
 
-The fork's commands are available without preassigned shortcuts. To give one a shortcut, open `about:addons`, use the gear menu, and choose **Manage Extension Shortcuts**. Upstream SingleFile's Linux shortcuts include **Ctrl+Alt+S** and **Ctrl+Shift+U**.
+The default for **Save the selected tabs or their selected contents** is **Ctrl+Alt+E**. All other fork commands start unassigned. To change a binding, open `about:addons`, use the gear menu, and choose **Manage Extension Shortcuts**. Upstream SingleFile's Linux shortcuts include **Ctrl+Alt+S** and **Ctrl+Shift+U**.
 
 | Address on `chatgpt.com` or the legacy `chat.openai.com` host | Recognition |
 | --- | --- |
@@ -87,7 +91,7 @@ The default destination is a local download. Existing SingleFile profiles can se
 
 ### Build, verification, and maintenance
 
-Fork version **1.43.0.3** updates **1.43.0.2** with inline image attachments. It derives from SingleFile **1.43.0** at revision **3b7679f** with the locked **single-file-core 1.21.0**. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The current npm package version is `1.43.0-llaquetian.3`. Firefox loads the checked-in runtime from `lib/`. An ordinary installation from this repository needs no compiler, Node.js, or terminal.
+Fork version **1.44.0.1** incorporates [SingleFile 1.44.0](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.44.0) at revision `acaf8dd`, with **single-file-core 1.22.0**. In ordinary saved pages, missing images keep their place. This version also includes upstream fixes for clipboard and ZIP settings and for retries when loading resources. The fork retains its ChatGPT conversation capture and inline uploads. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The npm package version is `1.44.0-llaquetian.1`. Firefox loads the checked-in runtime from `lib/`. An ordinary installation from this repository needs no compiler, Node.js, or terminal.
 
 This distribution is unsigned. A persistent installation in standard Firefox requires a Mozilla-signed build of this fork. [Mozilla's installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/).
 
@@ -117,6 +121,10 @@ The end-to-end tests drive Firefox's actual toolbar and open the downloaded HTML
 python3 test/firefox-chatgpt.py singlefile-extension-firefox.zip
 python3 test/firefox-chatgpt-appearance.py singlefile-extension-firefox.zip
 ```
+
+#### Version 1.44.0.1 on Firefox 161.0.1
+
+The packaged extension passed all 31 capture scenarios, including both 500-message conversations and the offline attachment checks. With upstream SingleFile 1.44.0 installed alongside it, updating the fork from 1.43.0.3 preserved each add-on’s own settings. The fork used **Ctrl+Alt+E** and upstream kept its shortcuts. [Verification details](BETTER_AGENTS.md#upstream-synchronization-verification-for-version-14401-december-3-2026).
 
 #### Version 1.43.0.3 on Firefox 160.0
 
@@ -175,3 +183,9 @@ This is an independent fork. All commits and pull requests stay in Alfredo Llaqu
 SingleFile and this fork use the GNU Affero General Public License, version 3 or later. This fork added Firefox ChatGPT conversation capture on December 1, 2026. Gildas Lormeau and the upstream contributors retain their credits. [Project license](LICENSE) · [Upstream contributors](contributors.md).
 
 Bundled components retain their own terms, including MIT notices for parsing libraries, the BSD 3-Clause terms for zip.js, and Apache License 2.0 for Mozilla Readability. The upstream icon is by Kiranshastry via Flaticon and is licensed under Creative Commons Attribution 3.0. [Third-party notices](THIRD_PARTY_NOTICES.txt) · [Readability license](src/lib/readability/LICENSE-2.0.txt) · [Icon creator](https://www.flaticon.com/authors/kiranshastry) · [Icon license](https://creativecommons.org/licenses/by/3.0/).
+
+<br>
+
+### Alfredo Llaquet-Alsina is not only a BSD enthusiast, but also a writer. Please visit [www.TheCrumbs.org](https://www.thecrumbs.org/) and take a look at his work, free for everyone.
+
+<br>

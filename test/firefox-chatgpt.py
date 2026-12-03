@@ -8,6 +8,7 @@ The reverse timeline reveals its oldest 450 messages in nine asynchronous batche
 Use accessories disclosure mixed for busy controls, disclosure-only answers and a
 conversation with multiple missing or empty turns. Use attachments to check uploaded
 images after reopening the archive offline. All chat text is synthetic.
+Use shortcut-window and shortcut-selection to press the fork's default Ctrl+Alt+E.
 """
 
 import os
@@ -25,6 +26,7 @@ from urllib.parse import urlsplit
 from selenium import webdriver
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.firefox.service import Service
 from selenium.webdriver.support.ui import WebDriverWait
 
@@ -34,7 +36,7 @@ CHAT = "/c/00000000-0000-0000-0000-000000000001"
 LARGE_CASES = {"window-500", "reverse-500"}
 CASE_LENGTHS = {"long": 120, "mixed": 72, "window-500": 500, "reverse-500": 500}
 CHANGED_CHATS = {"navigate", "navigate-late", "branch"}
-STANDARD_SAVES = {"ordinary", "selection", "frame"}
+STANDARD_SAVES = {"ordinary", "selection", "shortcut-selection", "frame"}
 WARNED_CASES = CHANGED_CHATS | {"gap", "empty", "busy", "incomplete", "anonymous", "stream", "stream-late", "mixed", "attachments"}
 
 
@@ -372,14 +374,22 @@ def click_context_command(driver, title, element):
         """, title))
 
 
+def press_save_shortcut(driver):
+    # Firefox handles extension shortcuts in the browser window.
+    with driver.context("chrome"):
+        (ActionChains(driver).key_down(Keys.CONTROL).key_down(Keys.ALT)
+         .send_keys("e").key_up(Keys.ALT).key_up(Keys.CONTROL).perform())
+
+
 def run_standard_save(driver, extension_id, origin, downloads, mode):
     before = set(downloads.glob("*.html"))
+    selection = mode in ("selection", "shortcut-selection")
     if mode == "ordinary":
         driver.get(origin + "/ordinary-page")
         click_toolbar(driver, extension_id)
     else:
-        driver.get(origin + CHAT + "?layout=" + mode)
-        if mode == "selection":
+        driver.get(origin + CHAT + "?layout=" + ("selection" if selection else "frame"))
+        if selection:
             element = driver.find_element(By.ID, "selection-target")
             driver.execute_script("""
                 const range = document.createRange();
@@ -387,7 +397,10 @@ def run_standard_save(driver, extension_id, origin, downloads, mode):
                 getSelection().removeAllRanges();
                 getSelection().addRange(range);
             """, element)
-            click_context_command(driver, "Save selection", element.find_element(By.TAG_NAME, "strong"))
+            if mode == "shortcut-selection":
+                press_save_shortcut(driver)
+            else:
+                click_context_command(driver, "Save selection", element.find_element(By.TAG_NAME, "strong"))
         else:
             driver.switch_to.frame(driver.find_element(By.TAG_NAME, "iframe"))
             click_context_command(driver, "Save frame", driver.find_element(By.TAG_NAME, "p"))
@@ -401,7 +414,7 @@ def run_standard_save(driver, extension_id, origin, downloads, mode):
         driver.switch_to.frame(driver.find_element(By.TAG_NAME, "iframe"))
         assert driver.execute_script("return document.body.innerText.trim()") == "Nested frame text"
         driver.switch_to.default_content()
-    elif mode == "selection":
+    elif selection:
         assert text == "Selected rich phrase only", text
         assert driver.find_element(By.TAG_NAME, "strong").text == "rich phrase"
     else:
@@ -413,7 +426,8 @@ def run_case(driver, extension_id, origin, downloads, mode):
     if mode in STANDARD_SAVES:
         run_standard_save(driver, extension_id, origin, downloads, mode)
         return
-    driver.get(origin + CHAT + "?layout=" + mode)
+    layout = "window" if mode == "shortcut-window" else mode
+    driver.get(origin + CHAT + "?layout=" + layout)
     wait = WebDriverWait(driver, 600 if mode in LARGE_CASES else 180 if mode == "mixed" else 90)
     before = set(downloads.glob("*.html"))
     position = driver.execute_script("return viewport.scrollTop")
@@ -422,7 +436,10 @@ def run_case(driver, extension_id, origin, downloads, mode):
     summary_warnings = []
     if mode in CHANGED_CHATS or mode == "stream-late":
         interrupt_capture(driver, mode)
-    click_toolbar(driver, extension_id)
+    if mode == "shortcut-window":
+        press_save_shortcut(driver)
+    else:
+        click_toolbar(driver, extension_id)
     if mode.startswith("stream") or mode == "attachments":
         live_warning = wait.until(lambda d: d.execute_script("""
             return document.querySelector("singlefile-conversation-progress")?.shadowRoot?.querySelector("details:not([hidden]) li")?.textContent;
@@ -476,7 +493,8 @@ def main():
     package = Path(sys.argv[1]).resolve(strict=True)
     modes = sys.argv[2:] or ["window", "shells", "hydrate", "reverse", "transcript", "long", "window-500", "reverse-500",
                             "gap", "empty", "busy", "incomplete", "completing", "anonymous", "tool", "accessories", "stream", "stream-late",
-                            "disclosure", "attachments", "mixed", "no-messages", "cancel", "navigate", "navigate-late", "branch", "ordinary", "selection", "frame"]
+                            "disclosure", "attachments", "mixed", "no-messages", "cancel", "navigate", "navigate-late", "branch", "ordinary", "selection", "frame",
+                            "shortcut-window", "shortcut-selection"]
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         downloads = root / "downloads"
