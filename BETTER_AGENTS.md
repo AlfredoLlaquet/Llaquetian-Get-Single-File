@@ -48,6 +48,10 @@ The collector recognizes numbered conversation turns and the timeline layout tha
 
 The archive uses static HTML and a local stylesheet. `chatgpt-appearance.js` samples Firefox's computed styles while the live turn is mounted. It reuses identical CSS rules across messages, recreates the enclosing column's width and padding, and preserves available font sources, colors, rich text and rendered math. It removes app controls, gives articles accessible speaker labels and retains the document's tab title. The archive groups uploaded pictures with the user message that owns them and displays them before its text. Sampling media before a turn disappears matters for temporary blob URLs and canvas contents. Font and media embedding depend on access to their sources. On an unnumbered timeline, the visible overlap and settled ends provide the evidence of completeness available to this code.
 
+The collector tracks the text of each message separately from its visualizations. The active Firefox content script requests a PNG from the background for a specific rectangle in its own tab. The graphic’s bounds are verified again after capture. Overlapping slices are kept per message and per visualization until a complete image is available. The archive uses a still for an interactive frame or animation. The one-hour safeguard resets on forward progress or a new message. Keep media wait time separate from measurements of stalled scrolling.
+
+Recognize generated-image tombstones at the tile or status level. Keep the site’s label in that position, and keep sibling images, captions, and later turns independently. Recheck a mounted row on both image load and image error. Read available generated image bytes while the URL is still valid. A persistent media failure should reach the capture notes when it affects the saved file.
+
 ## Decisions and change history
 
 | Date | Decision and reason | Effect on files and maintenance |
@@ -69,6 +73,8 @@ The archive uses static HTML and a local stylesheet. `chatgpt-appearance.js` sam
 | 2026-12-03 | Merged upstream stable [SingleFile 1.44.0](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.44.0) at `acaf8dd5997f728916be3f8c4e746983a43758c3`. The first fork build on this upstream version is `1.44.0.1`. | Kept the fork’s Firefox identity and ChatGPT collector, took the upstream `single-file-core` 1.22.0 dependency and lockfile updates, and regenerated the browser bundles. The public Firefox and corresponding source ZIPs retain their existing download addresses. |
 | 2026-12-03 | The upstream browser suite expected every manual save and autosave to report the name `SingleFile` and a three-part version. The fork uses its own name and a four-part Firefox version. | CI pins the companion suite and applies a test patch that checks both saved headers against the installed manifest and the capture engine’s website. Review the suite revision and this assertion when synchronizing the next release. |
 | 2026-12-03 | Alfredo assigned Ctrl+Alt+E to “Save the selected tabs or their selected contents.” | Set the manifest default for `save-selected-tabs`, including `MacCtrl+Alt+E` for the physical Control and Option keys on macOS. Updated the help and translation notes and added Firefox keyboard tests for selection and whole-chat saves. |
+| 2026-12-07 | Alfredo reported missing inline graphics and incomplete conversations around deleted generated images. Version `1.44.1.1` waits for visible graphics, captures sandboxed frames and canvas paint, and treats deleted tiles as finished transcript content. | Updated the ChatGPT collector, appearance and media helpers, Firefox rectangle capture, progress panel and locale messages. The Firefox regression suite includes tall and delayed graphics, an unavailable visualization, deleted tiles and a mixed gallery. |
+| 2026-12-07 | Merged upstream stable [SingleFile 1.44.1](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.44.1) at `cd4010111071ac6d34a96839c6f3b9074d181dda`. | Took the container auto-save fix and help changes. CI pins the companion suite’s matching container-ID test at `4f5b164953ef834e343ea573cca0b9ea13db0389`. Kept the fork’s Firefox identity and public package paths. |
 
 For changes predating the fork, the upstream commit above and its ancestors contain the original file-level history.
 
@@ -83,6 +89,14 @@ For changes predating the fork, the upstream commit above and its ancestors cont
 | `python3 test/firefox-chatgpt-appearance.py ./singlefile-extension-firefox.zip` | Compares the live conversation with the reopened offline archive in Firefox using the same browser and window size. |
 
 On the downloaded HTML, check the first and last messages, a message from the middle, order, repeated wording from distinct messages, and the rendering of rich content. Check that the open conversation returns to its reading position after the capture.
+
+### Visualization and deleted-image verification for version 1.44.1.1, December 7, 2026
+
+- The previous public ZIP omitted a delayed visualization and the deleted-image-only turn in the new fixtures. On the same fixtures, desktop Firefox 161.0.1 with the updated extension reopened all 24 messages offline in the correct order.
+- Nine graphics survived the virtualized sweep, including two in one answer, a sandboxed frame 900 CSS pixels tall in a 420-pixel scroll window, and a canvas that painted 1.5 seconds after mounting without mutating its DOM. The checks compared the PNG dimensions, pixel colors, reading order and position before the concluding paragraph. A busy toolbar control attached to a finished chart did not hold up the capture. A permanently loading visualization produced one capture note and all the surrounding text.
+- Deleted labels presented as status text, a disabled button and a localized accessible image all remained readable. On a turn with an HTTP 404 and a surviving picture, the latter opened from embedded bytes in offline Firefox. Neither that turn nor its neighbors generated an incomplete-conversation warning.
+- Both 500-message fixtures retained all messages in order. The mixed fixture kept the 63 readable messages out of 72 positions. The appearance suite checked 28 elements across light and dark themes and two widths. The update from 1.44.0.1 retained the fork’s named profile and Ctrl+Alt+E while upstream SingleFile 1.44.1 was enabled. On the same tab, the upstream toolbar saved its five mounted messages and the fork saved all 24.
+- Node.js 26.14.0 passed all 37 unit tests and repository-wide ESLint. The pinned upstream Firefox functional suite passed 182 checks, including the updated container auto-save behavior.
 
 ### Upstream synchronization verification for version 1.44.0.1, December 3, 2026
 
@@ -207,6 +221,8 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `src/core/content/content.js` | Handles save and capture messages in the top-level tab, gathers capture input, calls SingleFile and handles progress or cancellation. |
 | `src/core/content/chatgpt-conversation.js` | Recognizes conversation routes, traverses the message list, joins rendered windows, and records recovery warnings while assembling the available turns. |
 | `src/core/content/chatgpt-appearance.js` | Copies the live message presentation, places uploaded pictures above their owning prompt and prepares the styled offline conversation. |
+| `src/core/content/chatgpt-visualizations.js` | Recognizes inline widgets and readiness signals, verifies visible painted regions, joins tall graphics and places stills in their original messages. |
+| `src/core/content/chatgpt-generated-images.js` | Recognizes terminal generated-image tiles and tracks live generated image loads independently of the reply text. |
 | `src/core/content/chatgpt-attachments.js` | Finds user-uploaded images and direct image-file attachments in their own message, embeds accessible image data, and replaces cropped previews with pictures that fit the reading area. |
 | `src/core/bg/archive-store.js` | IndexedDB storage for archive pages, binary data, failures, titles and ordering. |
 | `src/core/bg/archive.js` | Handles archive UI messages and assembles archive metadata and filenames for saves. |
@@ -230,7 +246,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `src/core/bg/sync-storage.js` | Splits settings over sync-storage quotas and reassembles them on reads. |
 | `src/core/bg/tabs-data.js` | Stores persistent and temporary per-tab settings across extension tab events. |
 | `src/core/bg/tabs-util.js` | Shared tab query, messaging and browser identity-flow helpers. |
-| `src/core/bg/tabs.js` | Dispatches browser tab lifecycle events and handles tab-related requests from content scripts. |
+| `src/core/bg/tabs.js` | Dispatches browser tab lifecycle events and handles tab-related requests from content scripts. Captures a requested graphic rectangle in the sending Firefox tab. |
 
 ### UI source and pages
 
@@ -354,11 +370,11 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 
 | File | Purpose |
 | --- | --- |
-| `test/fixtures/chatgpt-scroll.html` | Local conversation fixture with a scrollable window of rendered messages, including uploads and inline reply images at known positions. |
+| `test/fixtures/chatgpt-scroll.html` | Local conversation fixture with a scrollable window of rendered messages, including uploads, deleted image placeholders, mixed galleries, delayed opaque frames, canvases and a multi-viewport chart at known positions. |
 | `test/fixtures/chatgpt-upload.png` | A 720-by-288-pixel landscape image that reveals whether the saved picture was cropped to its thumbnail. |
 | `test/fixtures/chatgpt-appearance.html` | Supplies styled conversations with distinguishable message layout and rich formatting for comparison with the saved archive. |
 | `test/fixtures/appearance-marker.woff` | Original one-glyph web font used to test that the downloaded conversation can display an embedded font while Firefox is offline. |
-| `test/firefox-chatgpt.py` | Runs the packaged extension against isolated HTTPS conversation fixtures and checks keyboard and toolbar saves, message order, recovery, and the ownership, placement and offline display of uploaded pictures. |
+| `test/firefox-chatgpt.py` | Runs the packaged extension against isolated HTTPS conversation fixtures and checks keyboard and toolbar saves, message order, recovery, and the ownership, placement and offline display of uploads, generated images and inline graphics. Checks chart pixels at the top, middle and bottom of the offline image. |
 | `test/firefox-chatgpt-appearance.py` | Compares the chat's live appearance with the reopened offline archive and checks for unwanted interface elements. |
 | `test/domain-profile-menu.test.js` | Verifies that the selected profile shown in a context menu follows the active domain. |
 | `test/fetch-headers.test.js` | Checks parsing of response headers returned by the extension fetch transport. |

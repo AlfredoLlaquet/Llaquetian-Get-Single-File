@@ -89,7 +89,7 @@ function findUploads(turn) {
 
 // Firefox's fetch sees the same attachment URLs the page exposes. Freeze each resource once per
 // save, while the message is mounted. A stalled or expired original must leave time for its preview.
-function readImage(url, label, context) {
+export function readImage(url, label, context) {
 	const { doc, attachmentData } = context.state, win = doc.defaultView;
 	if (!url || url.startsWith("data:")) {
 		return url;

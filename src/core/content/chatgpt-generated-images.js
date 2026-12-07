@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// A deleted image is a finished part of the transcript. Preserve the site's
+// label without asking SingleFile to download an image that no longer exists.
+const GALLERY = "[data-testid='generated-image-gallery'],[data-generated-image],[data-generated-image-thumbnail],[data-testid*='imagegen' i]";
+const REMOVED = "[data-image-status='deleted'],[data-image-status='unavailable'],[data-state='deleted'],[data-testid='deleted-image'],[data-testid='image-deleted'],[data-testid='image-unavailable'],[data-image-deleted='true']";
+const STATUS = "img,[role='img'],[role='status'],[role='alert'],button[disabled],[aria-disabled='true']";
+const TERMINAL_LABEL = /^(?:(?:this |the |generated )?images? (?:was |were |has been |have been |is |are )?(?:deleted|removed|unavailable|no longer available)(?: from (?:your |the )?(?:space|library))?|(?:deleted|removed|unavailable) images?|(?:esta |la )?imagen (?:eliminada|borrada|no disponible)|(?:aquesta |la )?imatge (?:eliminada|esborrada|no disponible))[.!]?$/i;
+
+export function generatedImageTile(source) {
+	return source.closest(GALLERY);
+}
+
+export function generatedImageStatus(source) {
+	const gallery = generatedImageTile(source);
+	const terminal = source.matches(REMOVED);
+	if (source.localName == "img" && source.naturalWidth) {
+		return;
+	}
+	if (!terminal && !source.matches(STATUS) && !(gallery && !source.childElementCount)) {
+		return;
+	}
+	const label = (source.getAttribute("aria-label") || source.getAttribute("alt") || source.getAttribute("title") || source.textContent).trim();
+	const finalTile = gallery && source.matches("[role='img'],button[disabled]") && label &&
+		!source.matches("[aria-busy='true'],[data-markdown-media-loading='true']") &&
+		!source.querySelector("img,canvas,iframe,[role='progressbar'],[aria-busy='true'],.animate-spin") && !/^(?:loading|generating|cargando|generando)\b/i.test(label);
+	if (terminal || TERMINAL_LABEL.test(label) || finalTile || gallery && source.matches("img[src],img[srcset]") && source.complete && !source.naturalWidth) {
+		// Containers can hold a deleted tile, live siblings, and the answer itself. Replace only a leaf or its status control.
+		if (!source.matches("img") && source.querySelector("p,pre,table,iframe,canvas,img[src],img[srcset]") ||
+			source.matches("[data-message-author-role],[data-message-role],[data-turn]")) {
+			return;
+		}
+		return !label ? "Image unavailable" : source.localName == "img" && !TERMINAL_LABEL.test(label) ? label + " (image unavailable)" : label;
+	}
+}
+
+export function generatedMediaLoading(node, top, bottom) {
+	let visible;
+	for (const image of node.querySelectorAll("img,[data-markdown-media-loading='true']," + REMOVED + ",[role='img'],[role='status']")) {
+		if (!generatedImageTile(image) && !image.hasAttribute("data-markdown-media-loading") && !image.matches(REMOVED)) {
+			continue;
+		}
+		const rect = image.getBoundingClientRect();
+		if (rect.height && rect.bottom > top && rect.top < bottom) {
+			visible = true;
+			if ((image.hasAttribute("data-markdown-media-loading") || image.localName == "img" &&
+				(!image.complete || !image.currentSrc && !image.getAttribute("src"))) && !generatedImageStatus(image)) {
+				return true;
+			}
+		}
+	}
+	return visible ? false : undefined;
+}

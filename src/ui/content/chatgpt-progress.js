@@ -9,6 +9,7 @@ const phaseMessages = {
 	waitingAtStart: "chatCaptureWaitingAtStart",
 	collecting: "chatCaptureCollecting",
 	waitingForMessages: "chatCaptureWaitingForMessages",
+	waitingForVisuals: "chatCaptureWaitingForVisuals",
 	finalizing: "chatCaptureFinalizing"
 };
 let summaryHost;

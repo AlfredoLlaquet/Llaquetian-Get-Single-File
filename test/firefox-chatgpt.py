@@ -37,7 +37,7 @@ LARGE_CASES = {"window-500", "reverse-500"}
 CASE_LENGTHS = {"long": 120, "mixed": 72, "window-500": 500, "reverse-500": 500}
 CHANGED_CHATS = {"navigate", "navigate-late", "branch"}
 STANDARD_SAVES = {"ordinary", "selection", "shortcut-selection", "frame"}
-WARNED_CASES = CHANGED_CHATS | {"gap", "empty", "busy", "incomplete", "anonymous", "stream", "stream-late", "mixed", "attachments"}
+WARNED_CASES = CHANGED_CHATS | {"gap", "empty", "busy", "incomplete", "anonymous", "stream", "stream-late", "mixed", "attachments", "missing-visual"}
 
 
 class FixtureHandler(BaseHTTPRequestHandler):
@@ -222,7 +222,67 @@ def verify_attachments(driver, filename, origin, summary_warnings):
             driver.execute_script("Services.io.offline = arguments[0]", previous)
 
 
+def verify_rich_media(driver, filename, mode, summary_warnings):
+    with driver.context("chrome"):
+        previous = driver.execute_script("return Services.io.offline")
+        driver.execute_script("Services.io.offline = true")
+    try:
+        driver.get(filename.as_uri())
+        rows = driver.find_elements(By.CSS_SELECTOR, "article[data-message-author-role]")
+        assert [row.get_attribute("data-testid") for row in rows] == [f"conversation-turn-{n}" for n in range(1, 25)]
+        for n, row in enumerate(rows, 1):
+            main_text = "Repeat this question." if n in (5, 19) else f"Message {n}"
+            if mode != "deleted-images" or n != 4:
+                assert main_text in row.text, (n, row.text)
+        notes = [item.text for item in driver.find_elements(By.CSS_SELECTOR, "footer[data-capture-warnings] li")]
+        assert notes == summary_warnings, (notes, summary_warnings)
+        if mode == "deleted-images":
+            assert not notes, notes
+            for n, label in [(2, "Image deleted"), (4, "Deleted image"), (6, "Imagen eliminada"), (12, "Old illustration"), (20, "Image deleted")]:
+                text = rows[n - 1].text
+                assert label in text, (n, text)
+                assert n == 4 or f"Still here after the image {n}" in text, (n, text)
+            assert driver.execute_script("""
+                const img = document.querySelector('img[alt="Surviving illustration"]');
+                return img?.complete && img.naturalWidth == 8 && img.src.startsWith("data:");
+            """)
+        else:
+            assert not driver.find_elements(By.CSS_SELECTOR, "article iframe,article script")
+            for n in (2, 4, 6, 10, 14, 18, 20, 24):
+                row = rows[n - 1]
+                assert f"After graphic {n}" in row.text, row.text
+                if mode == "missing-visual" and n == 4:
+                    assert "unavailable" in row.text, row.text
+                    continue
+                imgs = row.find_elements(By.CSS_SELECTOR, 'img[alt^="Chart "]')
+                assert len(imgs) == (2 if n == 10 else 1), (n, row.get_attribute("outerHTML")[:2000])
+                for part, image in enumerate(imgs):
+                    assert image.get_attribute("alt") == f"Chart {n}-{part}"
+                    pixels = driver.execute_async_script("""
+                        const [img, done] = arguments;
+                        img.decode().then(() => {
+                            const cv = document.createElement("canvas");
+                            cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+                            const ctx = cv.getContext("2d"); ctx.drawImage(img, 0, 0);
+                            const color = (x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data).slice(0, 3);
+                            done([img.src.startsWith("data:"), cv.width, cv.height,
+                                  color(20, 6), color(220, Math.floor(cv.height / 2)), color(120, cv.height - 2),
+                                  img.compareDocumentPosition(img.closest("article").querySelector("p:last-child"))]);
+                        }, () => done([]));
+                    """, image)
+                    expected = [True, 240, 900 if n == 14 else 54, [25, 90, 150], [220, 99, 41],
+                                [220, 99, 41] if n == 18 else [52, 129, 75], 4]
+                    assert pixels == expected, (n, pixels, expected)
+            assert (len(notes) == 1 and "1 inline visualization" in notes[0]) if mode == "missing-visual" else not notes, notes
+        return rows
+    finally:
+        with driver.context("chrome"):
+            driver.execute_script("Services.io.offline = arguments[0]", previous)
+
+
 def verify_archive(driver, filename, origin, count, mode, summary_warnings):
+    if mode in {"visuals", "missing-visual", "deleted-images"}:
+        return verify_rich_media(driver, filename, mode, summary_warnings)
     if mode == "attachments":
         return verify_attachments(driver, filename, origin, summary_warnings)
     driver.get(filename.as_uri())
@@ -493,7 +553,7 @@ def main():
     package = Path(sys.argv[1]).resolve(strict=True)
     modes = sys.argv[2:] or ["window", "shells", "hydrate", "reverse", "transcript", "long", "window-500", "reverse-500",
                             "gap", "empty", "busy", "incomplete", "completing", "anonymous", "tool", "accessories", "stream", "stream-late",
-                            "disclosure", "attachments", "mixed", "no-messages", "cancel", "navigate", "navigate-late", "branch", "ordinary", "selection", "frame",
+                            "disclosure", "attachments", "visuals", "missing-visual", "deleted-images", "mixed", "no-messages", "cancel", "navigate", "navigate-late", "branch", "ordinary", "selection", "frame",
                             "shortcut-window", "shortcut-selection"]
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)

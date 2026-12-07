@@ -1125,6 +1125,10 @@
 		"message": "Saving chat messages",
 		"description": "Shown while reading messages in conversation order"
 	},
+	"chatCaptureWaitingForVisuals": {
+		"message": "Đang chờ hiển thị hình minh họa trong cuộc trò chuyện",
+		"description": "Shown while a visible inline visualization is rendering"
+	},
 	"chatCaptureWaitingForMessages": {
 		"message": "Waiting for a message to load",
 		"description": "Shown while waiting for a visible message to finish loading"

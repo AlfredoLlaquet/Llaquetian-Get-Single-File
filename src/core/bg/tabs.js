@@ -55,6 +55,9 @@ async function onMessage(message, sender) {
 	if (message.method.endsWith(".activate")) {
 		await browser.tabs.update(message.tabId, { active: true });
 	}
+	if (message.method == "tabs.getConversationGraphic" && sender.frameId === 0 && sender.tab?.id !== undefined) {
+		return browser.tabs.captureTab(sender.tab.id, { format: "png", scale: 1, rect: message.rect });
+	}
 	if (message.method.endsWith(".getScreenshot")) {
 		return captureTab(sender.tab.id, message);
 	}

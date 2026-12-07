@@ -2,11 +2,15 @@
 // Llaquetian Get Single File, 2026-12-01.
 /* global URL */
 
-import { blobDataURL, copyUserAttachments } from "./chatgpt-attachments.js";
+import { blobDataURL, copyUserAttachments, readImage } from "./chatgpt-attachments.js";
+
+import { generatedImageStatus, generatedImageTile } from "./chatgpt-generated-images.js";
+import { visualizationMarker } from "./chatgpt-visualizations.js";
 
 async function inlineBlob(url, doc, image, signal) {
 	try {
-		const response = await doc.defaultView.fetch(url, { signal });
+		const deadline = doc.defaultView.AbortSignal.timeout(8000);
+		const response = await doc.defaultView.fetch(url, { signal: signal ? doc.defaultView.AbortSignal.any([signal, deadline]) : deadline });
 		if (!response.ok) {
 			throw new Error("Image is unavailable");
 		}
@@ -452,7 +456,33 @@ function copyNode(source, context, insideMath = false, insideCitation = false) {
 	if (source.nodeType == 3) {
 		return archive.createTextNode(source.data);
 	}
-	if (source.nodeType != 1 || context.omitted.has(source) || source.matches(DISCARD)) {
+	if (source.nodeType != 1 || context.omitted.has(source)) {
+		return;
+	}
+	if (context.visualMarks.has(source)) {
+		const index = context.visualMarks.get(source);
+		const marker = visualizationMarker(archive, index);
+		// Native drawings remain a usable fallback if Firefox cannot photograph the widget.
+		if (!source.querySelector("iframe,[aria-busy='true'],[role='progressbar'],[role='status']") &&
+			(source.matches("canvas,svg") || source.querySelector("canvas,svg:not([aria-hidden='true']),img"))) {
+			context.visualMarks.delete(source);
+			const fallback = copyNode(source, context, insideMath, insideCitation);
+			context.visualMarks.set(source, index);
+			if (fallback) {
+				marker.append(fallback);
+			}
+		}
+		return marker;
+	}
+	const label = generatedImageStatus(source);
+	if (label && !source.closest("[hidden],[inert],[role='toolbar'],[data-message-content-controls]")) {
+		const note = archive.createElement("span");
+		note.textContent = label;
+		context.statusLength += label.length;
+		context.removedImages++;
+		return note;
+	}
+	if (source.matches(DISCARD)) {
 		return;
 	}
 	if (source.matches("[role='group']") && source.querySelector("[data-testid$='turn-action-button']") && !source.querySelector(AUTHORED)) {
@@ -461,7 +491,7 @@ function copyNode(source, context, insideMath = false, insideCitation = false) {
 	const math = insideMath || source.matches("math,.katex,.katex-display");
 	const citation = insideCitation || source.matches(CITATION_PILL);
 	if (source.getAttribute("aria-hidden") == "true" && !math &&
-		!source.matches(STATIC_BUTTON_CONTENT) && !source.querySelector(STATIC_BUTTON_CONTENT)) {
+		!source.matches(STATIC_BUTTON_CONTENT) && !source.querySelector(STATIC_BUTTON_CONTENT) && !context.visualParents.has(source)) {
 		return;
 	}
 	if (source.matches("picture > source")) {
@@ -477,7 +507,7 @@ function copyNode(source, context, insideMath = false, insideCitation = false) {
 	}
 	const button = source.matches("button,[role='button']");
 	if (button && !source.matches(ANSWER_DISCLOSURE + "," + STATIC_PREVIEW) &&
-		!(source.closest(AUTHORED) && source.querySelector(STATIC_BUTTON_CONTENT))) {
+		!(source.closest(AUTHORED) && source.querySelector(STATIC_BUTTON_CONTENT)) && !context.visualParents.has(source)) {
 		return;
 	}
 	const target = button || source.localName == "form" || source.localName == "article" ?
@@ -519,6 +549,12 @@ function copyNode(source, context, insideMath = false, insideCitation = false) {
 					blobs.set(url, inlineBlob(url, state.doc, source, signal));
 				}
 				images.push(blobs.get(url).then(data => target.setAttribute("src", data)));
+			} else if (generatedImageTile(source) && !url.startsWith("data:")) {
+				images.push(readImage(url, source.alt, context).then(data => {
+					if (data) {
+						target.setAttribute("src", data);
+					}
+				}));
 			}
 		}
 	}
@@ -552,15 +588,20 @@ function wrapColumn(source, child, context) {
 	return { child, gap };
 }
 
-export async function snapshot(entry, archive, blobs, signal, previous) {
+export async function snapshot(entry, archive, blobs, signal, previous, visualMarks) {
 	const state = ARCHIVES.get(archive);
 	const context = { archive, state, blobs, signal, turn: entry.node, win: state.doc.defaultView, styles: new WeakMap(), tableStyles: new WeakMap(),
-		images: [], omitted: new Set(), missingAttachments: 0, pendingAttachments: 0 };
+		images: [], omitted: new Set(), missingAttachments: 0, pendingAttachments: 0, removedImages: 0, statusLength: 0, visualMarks, visualParents: new Set() };
+	for (const node of visualMarks.keys()) {
+		for (let parent = node.parentElement; parent && parent != entry.node; parent = parent.parentElement) {
+			context.visualParents.add(parent);
+		}
+	}
 	// Copy styles, nodes and canvas bytes synchronously from one mounted version of the message.
 	const uploads = entry.role == "user" && copyUserAttachments(entry.node, context, previous);
 	const copy = copyNode(entry.node, context);
-	const textLength = copy?.textContent.trim().length || 0;
-	if (!uploads && (!copy || !textLength && !copy.matches(MEDIA) && !copy.querySelector(MEDIA))) {
+	const textLength = Math.max(0, (copy?.textContent.trim().length || 0) - context.statusLength);
+	if (!uploads && (!copy || !textLength && !context.removedImages && !visualMarks.size && !copy.matches(MEDIA) && !copy.querySelector(MEDIA))) {
 		return;
 	}
 	const article = archive.createElement("article");
@@ -583,5 +624,5 @@ export async function snapshot(entry, archive, blobs, signal, previous) {
 	article.append(child);
 	await Promise.all(context.images);
 	const mediaCount = article.querySelectorAll(MEDIA).length;
-	return { article, textLength, mediaCount, attachments: uploads, missingAttachments: context.missingAttachments, pendingAttachments: context.pendingAttachments };
+	return { article, textLength, mediaCount, removedImages: context.removedImages, attachments: uploads, missingAttachments: context.missingAttachments, pendingAttachments: context.pendingAttachments };
 }

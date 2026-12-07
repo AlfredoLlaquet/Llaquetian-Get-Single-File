@@ -84,7 +84,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: gildas-lormeau/single-file-tests
-          ref: bac9110d747f1e6ff61a547dd6f740ab37d7ed01
+          ref: 4f5b164953ef834e343ea573cca0b9ea13db0389
           path: single-file-tests
       -
         name: Check archive metadata against the installed fork's manifest

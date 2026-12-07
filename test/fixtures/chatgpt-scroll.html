@@ -26,8 +26,9 @@
 	const reverse = mode === "reverse" || mode === "reverse-500";
 	const total = hundreds ? 500 : mode === "long" ? 120 : mode === "mixed" ? 72 : 24;
 	const isLongAnswer = index => hundreds && (index + 1) % 76 === 42;
+	const visualTest = mode === "visuals" || mode === "missing-visual";
 	const offsets = [0];
-	for (let i = 0; i < total; i++) offsets.push(offsets[i] + (isLongAnswer(i) ? 1280 : 160));
+	for (let i = 0; i < total; i++) offsets.push(offsets[i] + (isLongAnswer(i) ? 1280 : visualTest && i === 13 ? 960 : 160));
 	const viewport = document.getElementById("viewport");
 	let rows = document.getElementById("rows");
 	let oldest = reverse ? (hundreds ? 450 : 12) : 0;
@@ -175,10 +176,79 @@
 		}
 	}
 
+	function addGraphics(turn, index) {
+		const host = turn.querySelector(".markdown");
+		if (!host || index % 2 === 0 || ![1, 3, 5, 9, 13, 17, 19, 23].includes(index)) return;
+		for (let part = 0; part < (index === 9 ? 2 : 1); part++) {
+			const block = document.createElement("div");
+			const id = index + 1 + "-" + part, height = index === 13 ? 900 : 54;
+			const title = "Chart " + id;
+			host.append(block);
+			block.setAttribute("data-visualization-frame-anchor", id);
+			block.style.cssText = "width:240px;height:" + height + "px";
+			block.innerHTML = '<div role="status" aria-label="Loading visualization">Loading visualization</div>';
+			if (mode === "missing-visual" && index === 3) continue;
+			const observer = new IntersectionObserver(([entry]) => {
+				if (!entry.isIntersecting) return;
+				observer.disconnect();
+				setTimeout(() => {
+					if (!block.isConnected) return;
+					block.replaceChildren();
+					if (index === 17) {
+						const canvas = document.createElement("canvas");
+						canvas.width = 240; canvas.height = height;
+						canvas.setAttribute("aria-label", title);
+						block.setAttribute("aria-label", title);
+						block.append(canvas);
+						setTimeout(() => {
+							const ctx = canvas.getContext("2d");
+							ctx.fillStyle = "#195a96"; ctx.fillRect(0, 0, 120, height);
+							ctx.fillStyle = "#dc6329"; ctx.fillRect(120, 0, 120, height);
+						}, 1500); // No DOM mutation when the pixels appear.
+					} else {
+						const frame = document.createElement("iframe");
+						frame.title = title;
+						frame.style.cssText = "display:block;border:0;width:240px;height:" + height + "px";
+						frame.setAttribute("sandbox", "");
+						frame.srcdoc = '<style>html,body{height:100%;margin:0}body{background:linear-gradient(to right,#195a96 50%,#dc6329 50%)}' +
+							'footer{position:absolute;bottom:0;background:#34814b;height:4px;width:100%}</style><footer></footer>';
+						block.append(frame);
+					}
+					if (index === 5) {
+						block.insertAdjacentHTML("beforeend", '<div role="toolbar" style="position:absolute"><button aria-busy="true">Copy chart</button></div>' +
+							'<span role="status" class="sr-only">Chart ready</span><div hidden aria-busy="true"></div>');
+					}
+				}, 1350);
+			}, {root: viewport});
+			observer.observe(block);
+		}
+		host.insertAdjacentHTML("beforeend", "<p>After graphic " + (index + 1) + "</p>");
+	}
+
+	function addDeletedImages(turn, index) {
+		const host = turn.querySelector(".markdown");
+		if (!host || ![1, 3, 5, 11, 19].includes(index)) return;
+		const gallery = document.createElement("div");
+		gallery.dataset.testid = "generated-image-gallery";
+		if (index === 3) {
+			host.replaceChildren();
+			turn.setAttribute("aria-busy", "true");
+			gallery.innerHTML = '<div role="status">Deleted image</div>';
+		} else if (index === 5) {
+			gallery.innerHTML = '<div data-image-status="deleted" role="img" aria-label="Imagen eliminada"></div>';
+		} else if (index === 11) {
+			gallery.innerHTML = '<img src="/expired/removed.png" alt="Old illustration"><img src="/fixture.svg" alt="Surviving illustration">';
+		} else {
+			gallery.innerHTML = '<button disabled aria-label="Image deleted"><svg aria-hidden="true" width="12" height="12"></svg></button>';
+		}
+		host.append(gallery);
+		if (index !== 3) host.insertAdjacentHTML("beforeend", "<p>Still here after the image " + (index + 1) + "</p>");
+	}
+
 	function messageRow(tag, index) {
 		const row = document.createElement(tag);
 		row.className = "row";
-		if (isLongAnswer(index)) row.style.height = (offsets[index + 1] - offsets[index]) + "px";
+		if (isLongAnswer(index) || visualTest) row.style.height = (offsets[index + 1] - offsets[index]) + "px";
 		return row;
 	}
 
@@ -262,6 +332,8 @@
 				'"><div class="markdown">' + body(index) + '</div></div>';
 		}
 		if (mode === "attachments" && role === "user") addUploads(turn, index);
+		if (visualTest) addGraphics(turn, index);
+		if (mode === "deleted-images") addDeletedImages(turn, index);
 		return turn;
 	}
 

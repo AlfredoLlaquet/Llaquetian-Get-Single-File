@@ -9,7 +9,7 @@
 		"64": "src/ui/resources/icon_64.png",
 		"128": "src/ui/resources/icon_128.png"
 	},
-	"version": "1.44.0.1",
+	"version": "1.44.1.1",
 	"description": "__MSG_extensionDescription__",
 	"content_scripts": [
 		{
@@ -146,8 +146,7 @@
 		"downloads",
 		"storage",
 		"tabs",
-		"<all_urls>",
-		"contextualIdentities"
+		"<all_urls>"
 	],
 	"optional_permissions": [
 		"clipboardWrite",
