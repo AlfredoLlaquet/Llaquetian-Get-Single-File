@@ -1125,6 +1125,10 @@
 		"message": "Saving chat messages",
 		"description": "Shown while reading messages in conversation order"
 	},
+	"chatCaptureVisualizationCount": {
+		"message": "Sparade $1 av $2 hittade visualiseringar",
+		"description": "Number of visualizations saved offline ($1) and number detected in this conversation ($2)"
+	},
 	"chatCaptureWaitingForVisuals": {
 		"message": "Väntar på att den inbäddade visualiseringen ska visas",
 		"description": "Shown while a visible inline visualization is rendering"

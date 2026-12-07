@@ -20,6 +20,15 @@ const STREAMING = [
 const EDGE_WAIT = 8500; // Older history can arrive in batches several seconds apart, without a loading marker.
 const READY_WAIT = 15000;
 const REPEATED_EMPTY_WAIT = 4500;
+// A reply's text can be fully rendered before the page inserts even an empty
+// widget host. Give newly exposed reply content time in the viewport before
+// leaving it. Once the conversation shows a widget, revisit earlier quick reads.
+const EARLY_REPLY_WAIT = 5200;
+const SIBLING_DISCOVERY_WAIT = 4800;
+const EMPTY_REGION_WAIT = 12000;
+const MAX_DISCOVERY_WAIT = 30000;
+const TEXT_DISCOVERY_WAIT = 550;
+const WIDGET_PENDING_WAIT = 45000;
 const NO_PROGRESS_LIMIT = 60 * 60 * 1000;
 const UNFINISHED = "[aria-busy='true'],[data-message-complete='false'],[data-is-streaming='true'],[data-message-streaming='true'],[data-talvt-turn-state='streaming']";
 
@@ -195,6 +204,123 @@ function visibleEntries(root, view) {
 	return entries.sort((a, b) => a.offset - b.offset);
 }
 
+function covers(bands, first, last) {
+	return bands.some(([start, end]) => start <= first + 2 && end >= last - 2);
+}
+
+function rememberBand(bands, first, last) {
+	for (let i = bands.length - 1; i >= 0; i--) {
+		const [start, end] = bands[i];
+		if (end + 2 >= first && start <= last + 2) {
+			first = Math.min(first, start);
+			last = Math.max(last, end);
+			bands.splice(i, 1);
+		}
+	}
+	bands.push([first, last]);
+}
+
+const REPLY_BODY = "[data-response-body],[data-assistant-markdown],[data-markdown-text-style],.markdown,[data-message-author-role='assistant']";
+
+function authoredBounds(node, fallback) {
+	// Turn containers can have a minimum height of an entire screen beneath
+	// one line of text. Put the discovery opportunity on the reply itself.
+	const elements = node.matches(REPLY_BODY) ? [node] : Array.from(node.querySelectorAll(REPLY_BODY));
+	const range = node.ownerDocument.createRange();
+	let top = Infinity, bottom = -Infinity;
+	for (const element of elements) {
+		range.selectNodeContents(element);
+		const rect = range.getBoundingClientRect();
+		if (rect.height && rect.width) {
+			top = Math.min(top, rect.top);
+			bottom = Math.max(bottom, rect.bottom);
+		}
+	}
+	return top < bottom ? { top, bottom } : fallback;
+}
+
+// Work in reply-relative coordinates. One long reply can contain many screens
+// of prose and widgets, and a virtualizer can disconnect it between scrolls.
+function discoverReply(entry, row, view, dwell, seen, now, started, stableSince) {
+	const rect = entry.node.getBoundingClientRect(), height = rect.height;
+	const top = Math.max(view.top, 0), bottom = Math.min(view.top + view.size, entry.node.ownerDocument.defaultView.innerHeight);
+	const margin = Math.min(72, (bottom - top) * 0.14);
+	const low = top + (view.position <= 2 ? 0 : margin);
+	const high = bottom - (view.max - view.position <= 2 ? 0 : margin);
+	const quick = dwell == TEXT_DISCOVERY_WAIT || dwell == EARLY_REPLY_WAIT;
+	const bands = quick ? row.quick : row.checked;
+	const area = quick ? authoredBounds(entry.node, rect) : rect;
+	let first = Math.max(area.top, low) - rect.top, last = Math.min(area.bottom, high) - rect.top;
+	if (last <= first || covers(row.checked, first, last) || covers(bands, first, last)) {
+		return {};
+	}
+	if (quick && area.bottom - area.top <= (high - low) / 2) {
+		const center = (area.top + area.bottom) / 2;
+		if (center < low || center > high) {
+			return {}; // With overlapping steps this point reaches the clear window on another visit.
+		}
+		first = area.top - rect.top;
+		last = area.bottom - rect.top;
+	}
+	// An incoming, short answer can be shown in full. Stop where its center is
+	// visible instead of spending its one opportunity on a sliver at the edge.
+	if (!quick && height <= high - low && rect.bottom > high && view.max - view.position > 2) {
+		return { nextOffset: Math.max(1, Math.ceil((rect.top + rect.bottom - low - high) / 2)) };
+	}
+	let visit = seen.get(entry.key);
+	if (!visit || visit.node != entry.node || Math.abs(visit.position - view.position) > 2) {
+		visit = { node: entry.node, position: view.position, at: visit ? now : stableSince };
+		seen.set(entry.key, visit);
+	}
+	// Replacing a whole row restarts an intersection observer's dwell timer.
+	// Bound pathological lists which replace their children continuously.
+	if (now - visit.at < dwell && now - started < dwell * 2) {
+		return { waiting: true };
+	}
+	rememberBand(bands, first, last);
+	return {};
+}
+
+function hasAuthoredGap(node, top, bottom) {
+	// Some lazy widgets reserve a band using only margins on the adjacent prose.
+	// A gap earns more discovery time, without being counted as a visualization.
+	const blocks = "p,pre,h1,h2,h3,h4,h5,h6,blockquote";
+	for (const block of node.querySelectorAll(blocks)) {
+		const previous = block.previousElementSibling;
+		if (previous?.matches(blocks)) {
+			const first = previous.getBoundingClientRect(), last = block.getBoundingClientRect();
+			if (first.width && last.width && Math.min(last.top, bottom) - Math.max(first.bottom, top) >= 64) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+function pendingWidgetVisible(marker, turn, top, bottom) {
+	const rect = marker.getBoundingClientRect();
+	if (rect.height && rect.width) {
+		return Math.min(bottom, rect.bottom) - Math.max(top, rect.top) >= Math.min(rect.height / 2, (bottom - top) / 3);
+	}
+	// The page deliberately gives some pending widgets a *hidden* sentinel.
+	// Locate its insertion point between neighboring rendered elements. A
+	// marker several screens below the reader should wait when we reach it.
+	for (let branch = marker; branch && branch != turn; branch = branch.parentElement) {
+		for (const previous of [true, false]) {
+			const sibling = previous ? "previousElementSibling" : "nextElementSibling";
+			for (let other = branch[sibling]; other; other = other[sibling]) {
+				const box = other.getBoundingClientRect();
+				if (box.width && box.height) {
+					const y = previous ? box.bottom : box.top;
+					return y >= top && y <= bottom;
+				}
+			}
+		}
+	}
+	const row = turn.getBoundingClientRect();
+	return row.top < bottom && row.bottom > top;
+}
+
 // Each pair of neighboring messages supplies an ordering constraint. Pinned distant rows
 // can appear before intermediate rows. Prefer known ordinals over guessed screen position.
 function orderedMessages(records, ordinals, warn) {
@@ -319,7 +445,7 @@ function plainSnapshot(entry, archive) {
 	}
 }
 
-export async function collectChatGPTConversation({ doc = document, signal, onProgress, onPhase, onWarning, waitIfPaused, captureRegion } = {}) {
+export async function collectChatGPTConversation({ doc = document, signal, onProgress, onVisualProgress, onPhase, onWarning, waitIfPaused, captureRegion } = {}) {
 	const url = new URL(doc.location.href), win = doc.defaultView;
 	const wallTime = () => win.performance.now();
 	let pausedTime = 0, lastMutation = 0, phase;
@@ -422,7 +548,16 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 	let sawPermanentEmpty = false;
 	const archive = newArchive(doc, first);
 	const visuals = conversationVisualizations(doc, captureRegion, now, signal);
-	let sawVisualization = false;
+	const replyViews = new Map(), firstReplies = new Set();
+	let sawVisualization = false, reportedVisuals, recovery = false, observedWait = EMPTY_REGION_WAIT, settledAt = now();
+	function reportVisuals() {
+		const counts = visuals.counts();
+		if (counts.captured != reportedVisuals?.captured || counts.detected != reportedVisuals?.detected) {
+			reportedVisuals = counts;
+			onVisualProgress?.(counts.captured, counts.detected);
+		}
+		return counts;
+	}
 	function invalidate(source) {
 		lastMutation = now();
 		let node = source.nodeType == 1 ? source : source.parentElement;
@@ -439,7 +574,8 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 		attributeFilter: ["src", "srcset", "data-src", "href", "download", "aria-busy", "data-message-complete", "data-is-streaming", "data-message-streaming",
 			"aria-label", "data-testid", "data-message-id", "data-turn-id", "data-turn", "data-content-search-unit-key", "data-chatgpt-search-unit-key",
 			"data-chatgpt-search-message-ids", "data-talvt-turn-state", "data-image-status", "data-state", "data-markdown-media-loading",
-			"data-visualization-frame-anchor", "data-internal-render-app-block-state", "class", "alt", "title"] });
+			"data-visualization-frame-anchor", "data-response-widget-pending", "data-response-body", "data-internal-render-app-block-state", "inert",
+			"hidden", "class", "alt", "title"] });
 
 	async function settle(minimum = 130) {
 		const start = now();
@@ -447,11 +583,13 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 			await wait(65);
 			await checkpoint();
 		} while (now() - start < minimum || (now() - lastMutation < 100 && now() - start < 1200));
+		settledAt = Math.max(start, lastMutation);
 	}
 
 	async function capture(waitForMessages = true) {
 		const start = now();
-		let reportedCount = records.size;
+		const visits = new Map();
+		let reportedCount = records.size, capturedCount = visuals.counts().captured;
 		while (true) {
 			await checkpoint();
 			checkGeneration();
@@ -466,25 +604,84 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 					throw new CaptureInterrupted("ChatGPT changed message identities during capture. Only messages verified before the change are included.");
 				}
 			}
-			let waiting = false, waitingForVisuals = false;
+			const visibleHeight = Math.min(view.top + view.size, win.innerHeight) - Math.max(0, view.top);
+			let waiting = false, waitingForVisuals = false, step = Math.max(1, Math.floor(visibleHeight * 0.55));
 			for (const entry of entries) {
 				const { node, key, ordinal } = entry;
 				if (ordinal !== undefined) {
 					ordinals.add(ordinal);
 				}
-				const { marks, waiting: visualLoading, unavailable } = await visuals.read(entry, view, waitForMessages);
+				const { marks, waiting: visualLoading, unavailable, nextOffset } = await visuals.read(entry, view, waitForMessages);
 				await checkpoint();
+				if (!node.isConnected) {
+					waiting ||= now() - start < READY_WAIT;
+					continue;
+				}
+				if (nextOffset > 0) {
+					step = Math.min(step, nextOffset);
+				}
 				waiting ||= visualLoading;
 				waitingForVisuals ||= visualLoading;
 				if (unavailable) {
 					announce("visual-delay", "An inline visualization has not finished rendering. Capture is continuing with the rest of the conversation.");
 				}
-				sawVisualization ||= marks.size > 0;
+				const sentinels = node.querySelectorAll("[data-response-widget-pending]");
+				sawVisualization ||= marks.size > 0 || sentinels.length > 0;
+				if (entry.role == "assistant" || marks.size || sentinels.length || entry.role != "user" && node.querySelector(REPLY_BODY)) {
+					let row = replyViews.get(key);
+					if (!row) {
+						row = { quick: [], checked: [] };
+						replyViews.set(key, row);
+					}
+					row.position = entry.position;
+					row.height = node.getBoundingClientRect().height;
+					if (waitForMessages && entry.onScreen) {
+						const top = Math.max(view.top, 0), bottom = Math.min(view.top + view.size, win.innerHeight);
+						if (firstReplies.size < 3) {
+							firstReplies.add(key);
+						}
+						if (sentinels.length) {
+							row.pendingSince ||= new Map();
+							for (const [index, marker] of sentinels.entries()) {
+								if (pendingWidgetVisible(marker, node, top, bottom)) {
+									if (!row.pendingSince.has(index)) {
+										row.pendingSince.set(index, now());
+									}
+									if (now() - row.pendingSince.get(index) < (recovery ? WIDGET_PENDING_WAIT / 2 : WIDGET_PENDING_WAIT)) {
+										waiting = waitingForVisuals = true;
+									} else {
+										row.widgetTimedOut = true;
+										announce("widget-delay", "ChatGPT still shows an inline widget as loading. Capture is continuing with the rest of the conversation.");
+									}
+								}
+							}
+						} else {
+							row.pendingSince?.clear();
+							row.widgetTimedOut = false;
+						}
+						let dwell = TEXT_DISCOVERY_WAIT;
+						if (sawVisualization || hasAuthoredGap(node, top, bottom)) {
+							const visibleGraphic = Array.from(marks.keys()).some(element => {
+								const rect = element.getBoundingClientRect();
+								return Math.min(bottom, rect.bottom) - Math.max(top, rect.top) > Math.min(64, rect.height / 2);
+							});
+							dwell = visibleGraphic ? SIBLING_DISCOVERY_WAIT : observedWait;
+						} else if (firstReplies.has(key)) {
+							dwell = EARLY_REPLY_WAIT;
+						}
+						const discovery = discoverReply(entry, row, view, dwell, visits, now(), start, Math.max(settledAt, lastMutation));
+						waiting ||= discovery.waiting;
+						waitingForVisuals ||= dwell > TEXT_DISCOVERY_WAIT && discovery.waiting;
+						if (discovery.nextOffset > 0) {
+							step = Math.min(step, discovery.nextOffset);
+						}
+					}
+				}
 				let busy = unfinishedMessage(node);
 				let record = records.get(key);
 				let state = scanned.get(node);
-				if (state?.key != key || state.marks != marks.size) {
-					state = { key, marks: marks.size };
+				if (state?.key != key || state.marks.size != marks.size || Array.from(marks).some(([target, index]) => state.marks.get(target) != index)) {
+					state = { key, marks };
 					scanned.set(node, state); // A change during an asynchronous snapshot must invalidate this entry.
 					let copy;
 					try {
@@ -586,13 +783,20 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 				reportedCount = records.size;
 				onProgress?.(reportedCount);
 			}
+			const { captured } = reportVisuals();
+			if (captured > capturedCount) {
+				// A slow actual render is evidence of how long a subsequent blank area
+				// might need. Give such areas more time without delaying plain-text chats.
+				observedWait = Math.min(MAX_DISCOVERY_WAIT, Math.max(observedWait, (now() - start) * 1.5));
+				capturedCount = captured;
+			}
 			// A temporary blank viewport is common while the virtualizer replaces its rows.
 			waiting ||= !entries.length && now() - start < 1800;
 			if (!waitForMessages || !waiting) {
 				if (waitForMessages) {
 					reportPhase("collecting");
 				}
-				return sequence;
+				return { sequence, step };
 			}
 			reportPhase(waitingForVisuals ? "waitingForVisuals" : "waitingForMessages");
 			await wait(160);
@@ -641,7 +845,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 				lastProgressAt = now();
 			}
 			const beforeCapture = now();
-			const sequence = await capture();
+			const { sequence, step } = await capture();
 			progressTime += now() - beforeCapture; // Loading media is not a stalled scroll.
 			if (view.max - view.position <= 2) {
 				tailStarted ??= now();
@@ -663,13 +867,55 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 				}
 				lastPosition = view.position;
 				lastCount = records.size;
-				view.move(Math.min(view.max, view.position + Math.max(1, Math.floor(view.size * 0.55))));
+				view.move(Math.min(view.max, view.position + step));
 			}
 			if (streaming && tailStarted !== undefined && now() - tailStarted >= READY_WAIT) {
 				return;
 			}
-			await settle(sawVisualization ? 850 : 350);
+			await settle(300);
 		}
+	}
+
+	async function revisitVisuals() {
+		if (!sawVisualization) {
+			return;
+		}
+		// The first visual may have appeared halfway down the conversation.
+		// Recheck replies that only got the short text-only visit, along with
+		// known graphics that Firefox could not yet copy in full.
+		const pending = visuals.pendingKeys();
+		const needsDiscovery = row => row.quick.some(([first, last]) => !covers(row.checked, first, Math.min(last, row.height)));
+		const candidates = Array.from(replyViews).filter(([key, row]) => pending.has(key) || row.widgetTimedOut || needsDiscovery(row))
+			.sort((a, b) => a[1].position - b[1].position);
+		if (!candidates.length) {
+			return;
+		}
+		visuals.retry();
+		recovery = true;
+		for (const [key, row] of candidates) {
+			if (!needsDiscovery(row) && !row.widgetTimedOut && !visuals.pendingKeys().has(key)) {
+				continue; // An overlapping visit already recovered this reply.
+			}
+			row.pendingSince?.clear();
+			// Center short replies. For long replies, sweep their full height again.
+			const approach = row.height < view.size * 0.7 ? (view.size - row.height) / 2 : view.size / 5;
+			view.move(Math.min(view.max, Math.max(0, row.position - approach)));
+			await settle(300);
+			while (true) {
+				const { step } = await capture();
+				const end = Math.min(view.max, row.position + row.height - view.size / 2);
+				if (view.position + 2 >= end || !needsDiscovery(row) && !row.widgetTimedOut && !visuals.pendingKeys().has(key)) {
+					break;
+				}
+				const previous = view.position;
+				view.move(Math.min(end, previous + step));
+				await settle(300);
+				if (view.position <= previous + 0.5) {
+					break;
+				}
+			}
+		}
+		recovery = false;
 	}
 
 	try {
@@ -690,6 +936,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 				}
 				start = newStart;
 			}
+			await revisitVisuals();
 			await checkpoint();
 		} catch (error) {
 			signal?.throwIfAborted();
@@ -738,9 +985,16 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 			warn("visualizations", missingVisuals + " inline visualization" + (missingVisuals == 1 ? " could" : "s could") +
 				" not be captured in full. The archive keeps the available parts and the surrounding messages.");
 		}
+		const pendingVisuals = visuals.pendingKeys();
+		const pendingWidgets = Array.from(replyViews).filter(([key, row]) => row.widgetTimedOut && !pendingVisuals.has(key)).length;
+		if (pendingWidgets) {
+			warn("pending-widgets", "ChatGPT still marked an inline widget as loading in " + pendingWidgets +
+				(pendingWidgets == 1 ? " response" : " responses") + ". The archive keeps their available content.");
+		}
 		const notes = Array.from(warnings.values());
 		appendWarnings(archive, notes);
-		return { content: "<!DOCTYPE html>\n" + archive.documentElement.outerHTML, url: url.href, turnCount: ordered.length, warnings: notes };
+		return { content: "<!DOCTYPE html>\n" + archive.documentElement.outerHTML, url: url.href, turnCount: ordered.length,
+			warnings: notes, visualizationCounts: reportVisuals() };
 	} finally {
 		observer.disconnect();
 		root.removeEventListener("load", mediaChanged, true);

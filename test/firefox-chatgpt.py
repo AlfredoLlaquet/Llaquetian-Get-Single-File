@@ -7,7 +7,8 @@ only, append window-500 reverse-500. Both mix short messages with 60-paragraph r
 The reverse timeline reveals its oldest 450 messages in nine asynchronous batches.
 Use accessories disclosure mixed for busy controls, disclosure-only answers and a
 conversation with multiple missing or empty turns. Use attachments to check uploaded
-images after reopening the archive offline. All chat text is synthetic.
+images, lazy-visuals-30 for 30 late-mounted graphics, and portal-visuals for the app's
+retained sandbox and hidden pending markers. Each reopens the archive offline. All chat text is synthetic.
 Use shortcut-window and shortcut-selection to press the fork's default Ctrl+Alt+E.
 """
 
@@ -21,7 +22,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from selenium import webdriver
 from selenium.webdriver.common.action_chains import ActionChains
@@ -37,14 +38,20 @@ LARGE_CASES = {"window-500", "reverse-500"}
 CASE_LENGTHS = {"long": 120, "mixed": 72, "window-500": 500, "reverse-500": 500}
 CHANGED_CHATS = {"navigate", "navigate-late", "branch"}
 STANDARD_SAVES = {"ordinary", "selection", "shortcut-selection", "frame"}
+LAZY_VISUAL_CASES = {"lazy-visuals-30", "portal-visuals"}
+GRAPHIC_CASES = LAZY_VISUAL_CASES | {"visuals", "missing-visual"}
 WARNED_CASES = CHANGED_CHATS | {"gap", "empty", "busy", "incomplete", "anonymous", "stream", "stream-late", "mixed", "attachments", "missing-visual"}
 
 
 class FixtureHandler(BaseHTTPRequestHandler):
     def do_GET(self):
-        path = urlsplit(self.path).path
+        url = urlsplit(self.path)
+        path = url.path
         if path == CHAT:
-            mime, data = "text/html; charset=utf-8", self.server.fixture.read_bytes()
+            fixture = self.server.fixture
+            if parse_qs(url.query).get("layout", [""])[0] in LAZY_VISUAL_CASES:
+                fixture = FIXTURE.with_name("chatgpt-lazy-visuals.html")
+            mime, data = "text/html; charset=utf-8", fixture.read_bytes()
         elif path in self.server.resources:
             mime, data = self.server.resources[path]
         elif path == "/ordinary-page":
@@ -222,6 +229,96 @@ def verify_attachments(driver, filename, origin, summary_warnings):
             driver.execute_script("Services.io.offline = arguments[0]", previous)
 
 
+def verify_lazy_visuals(driver, mode):
+    # Check the actual output between each pair of surrounding paragraphs. A loading
+    # skeleton, the wrong chart, a duplicate or an external resource cannot satisfy this.
+    inspected = driver.execute_async_script(r"""
+        const done = arguments[arguments.length - 1];
+        (async () => {
+            const results = [], edges = [], matched = new Set();
+            for (const article of document.querySelectorAll("article[data-message-author-role=assistant]")) {
+                const turn = Number(article.dataset.testid.split("-").at(-1));
+                const paragraphs = [...article.querySelectorAll("p")];
+                const between = (before, el, after) => !before.contains(el) && !after.contains(el) &&
+                    !!(before.compareDocumentPosition(el) & 4) && !!(el.compareDocumentPosition(after) & 4);
+                for (const before of paragraphs) {
+                    const match = /^Before reading (\d+)\.$/.exec(before.textContent);
+                    if (!match) continue;
+                    const n = Number(match[1]), label = "Signal value " + n;
+                    const after = paragraphs.find(p => p.textContent === "After reading " + n + ".");
+                    const expected = [30 + 5*n, 62 + 3*n, 205 - 4*n];
+                    const copies = [];
+                    if (after) {
+                        for (const img of article.querySelectorAll("img")) {
+                            if (!between(before, img, after) || !img.currentSrc.startsWith("data:image/")) continue;
+                            try { await img.decode(); } catch { continue; }
+                            if (!img.checkVisibility() || img.naturalWidth < 200 || img.naturalHeight < 50) continue;
+                            const cv = document.createElement("canvas");
+                            cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+                            const ctx = cv.getContext("2d", {willReadFrequently:true});
+                            ctx.drawImage(img, 0, 0);
+                            const rgb = (x, y) => [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3).join(",");
+                            const left = Math.floor(cv.width * .225), right = Math.floor(cv.width * .875);
+                            const hasChart = y => rgb(left, y) === expected.join(",") && rgb(right, y) === "240,185,73";
+                            if (hasChart(Math.floor(cv.height / 4))) {
+                                copies.push("image");
+                                matched.add(img);
+                                if (cv.width !== 280 || cv.height !== 76 || !hasChart(cv.height - 1)) {
+                                    edges.push([n, [cv.width, cv.height], rgb(left, cv.height - 1), rgb(right, cv.height - 1)]);
+                                }
+                            }
+                        }
+                        for (const value of article.querySelectorAll("strong")) {
+                            if (!between(before, value, after) || !value.checkVisibility() || value.textContent !== label) continue;
+                            for (let el = value; el && el !== article; el = el.parentElement) {
+                                const style = getComputedStyle(el);
+                                if (style.backgroundColor === "rgb(" + expected.join(", ") + ")" &&
+                                    style.backgroundImage.includes("rgb(240, 185, 73)")) {
+                                    copies.push("HTML");
+                                    matched.add(value);
+                                    break;
+                                }
+                            }
+                        }
+                        for (const svg of article.querySelectorAll("svg")) {
+                            if (!between(before, svg, after) || !svg.checkVisibility() || svg.textContent.trim() !== label) continue;
+                            const colors = [...svg.querySelectorAll("rect")].map(rect => getComputedStyle(rect).fill);
+                            if (colors.includes("rgb(" + expected.join(", ") + ")") && colors.includes("rgb(240, 185, 73)")) {
+                                copies.push("SVG");
+                                matched.add(svg);
+                            }
+                        }
+                    }
+                    results.push([turn, n, copies]);
+                }
+            }
+            const extra = [...document.querySelectorAll("article img, article svg, article strong")]
+                .filter(el => !matched.has(el) && el.checkVisibility() &&
+                    (el.localName === "img" || /^Signal value \d+$/.test(el.textContent.trim())))
+                .map(el => [el.closest("article").dataset.testid, el.localName, el.alt || el.textContent]);
+            return {results, edges, extra};
+        })().then(done, err => done(String(err)));
+    """)
+    assert isinstance(inspected, dict), inspected
+    results = inspected["results"]
+    if mode == "portal-visuals":
+        expected = [(6, 1), (6, 2), (6, 3), (14, 4), (14, 5), (20, 6)]
+    else:
+        expected = []
+        for turn in range(2, 25, 2):
+            for _ in range(8 if turn == 14 else 2):
+                expected.append((turn, len(expected) + 1))
+    found = [(turn, n) for turn, n, copies in results if len(copies) == 1]
+    if found != expected:
+        missing = [n for turn, n in expected if (turn, n) not in found]
+        raise AssertionError(f"Offline graphics: {len(found)}/{len(expected)} recognizable in place; missing/incorrect {missing}; "
+                             f"saved {[n for _, n in found]}; duplicates {[(n, c) for _, n, c in results if len(c) > 1]}; "
+                             f"wrong dimensions or bottom pixels {inspected['edges']}")
+    assert not inspected["edges"], f"Graphics with wrong dimensions or bottom pixels: {inspected['edges']}"
+    assert not inspected["extra"], f"Additional or misplaced graphics in the archive: {inspected['extra']}"
+    assert not driver.find_elements(By.CSS_SELECTOR, "article iframe, article script"), "The saved graphics must work offline"
+
+
 def verify_rich_media(driver, filename, mode, summary_warnings):
     with driver.context("chrome"):
         previous = driver.execute_script("return Services.io.offline")
@@ -230,13 +327,16 @@ def verify_rich_media(driver, filename, mode, summary_warnings):
         driver.get(filename.as_uri())
         rows = driver.find_elements(By.CSS_SELECTOR, "article[data-message-author-role]")
         assert [row.get_attribute("data-testid") for row in rows] == [f"conversation-turn-{n}" for n in range(1, 25)]
+        assert [row.get_attribute("data-message-author-role") for row in rows] == ["user", "assistant"] * 12
         for n, row in enumerate(rows, 1):
             main_text = "Repeat this question." if n in (5, 19) else f"Message {n}"
             if mode != "deleted-images" or n != 4:
                 assert main_text in row.text, (n, row.text)
         notes = [item.text for item in driver.find_elements(By.CSS_SELECTOR, "footer[data-capture-warnings] li")]
-        assert notes == summary_warnings, (notes, summary_warnings)
-        if mode == "deleted-images":
+        if mode in LAZY_VISUAL_CASES:
+            verify_lazy_visuals(driver, mode)
+            assert not notes, notes
+        elif mode == "deleted-images":
             assert not notes, notes
             for n, label in [(2, "Image deleted"), (4, "Deleted image"), (6, "Imagen eliminada"), (12, "Old illustration"), (20, "Image deleted")]:
                 text = rows[n - 1].text
@@ -274,6 +374,7 @@ def verify_rich_media(driver, filename, mode, summary_warnings):
                                 [220, 99, 41] if n == 18 else [52, 129, 75], 4]
                     assert pixels == expected, (n, pixels, expected)
             assert (len(notes) == 1 and "1 inline visualization" in notes[0]) if mode == "missing-visual" else not notes, notes
+        assert notes == summary_warnings, (notes, summary_warnings)
         return rows
     finally:
         with driver.context("chrome"):
@@ -281,7 +382,7 @@ def verify_rich_media(driver, filename, mode, summary_warnings):
 
 
 def verify_archive(driver, filename, origin, count, mode, summary_warnings):
-    if mode in {"visuals", "missing-visual", "deleted-images"}:
+    if mode in GRAPHIC_CASES or mode == "deleted-images":
         return verify_rich_media(driver, filename, mode, summary_warnings)
     if mode == "attachments":
         return verify_attachments(driver, filename, origin, summary_warnings)
@@ -488,7 +589,7 @@ def run_case(driver, extension_id, origin, downloads, mode):
         return
     layout = "window" if mode == "shortcut-window" else mode
     driver.get(origin + CHAT + "?layout=" + layout)
-    wait = WebDriverWait(driver, 600 if mode in LARGE_CASES else 180 if mode == "mixed" else 90)
+    wait = WebDriverWait(driver, 600 if mode in LARGE_CASES | GRAPHIC_CASES else 180 if mode == "mixed" else 90)
     before = set(downloads.glob("*.html"))
     position = driver.execute_script("return viewport.scrollTop")
     summary = ""
@@ -542,7 +643,17 @@ def run_case(driver, extension_id, origin, downloads, mode):
         if mode in LARGE_CASES:
             assert driver.execute_script("return Number(document.documentElement.dataset.tallest) > 3 * viewport.clientHeight")
         count = CASE_LENGTHS.get(mode, 24)
+        if mode in LAZY_VISUAL_CASES:
+            graphic_summary = wait.until(lambda d: d.execute_script("""
+                if (document.querySelector("singlefile-conversation-progress")) return null;
+                const count = document.querySelector("singlefile-conversation-summary")?.shadowRoot
+                    ?.querySelector("[data-visualizations]");
+                return {text: count?.checkVisibility() ? count.textContent : ""};
+            """))["text"]
         numbers = verify_archive(driver, filename, origin, count, mode, summary_warnings)
+        if mode in LAZY_VISUAL_CASES:
+            goal = 30 if mode == "lazy-visuals-30" else 6
+            assert f"{goal} of {goal}" in graphic_summary and "visualization" in graphic_summary.lower(), graphic_summary
         summary = f" ({len(numbers)} archived in order, at most {peak} mounted)"
     print(f"PASS {mode}{summary} in {time.monotonic() - started:.1f}s", flush=True)
 
@@ -553,7 +664,7 @@ def main():
     package = Path(sys.argv[1]).resolve(strict=True)
     modes = sys.argv[2:] or ["window", "shells", "hydrate", "reverse", "transcript", "long", "window-500", "reverse-500",
                             "gap", "empty", "busy", "incomplete", "completing", "anonymous", "tool", "accessories", "stream", "stream-late",
-                            "disclosure", "attachments", "visuals", "missing-visual", "deleted-images", "mixed", "no-messages", "cancel", "navigate", "navigate-late", "branch", "ordinary", "selection", "frame",
+                            "disclosure", "attachments", "visuals", "missing-visual", "lazy-visuals-30", "portal-visuals", "deleted-images", "mixed", "no-messages", "cancel", "navigate", "navigate-late", "branch", "ordinary", "selection", "frame",
                             "shortcut-window", "shortcut-selection"]
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)

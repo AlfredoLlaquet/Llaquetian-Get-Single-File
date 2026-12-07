@@ -27,9 +27,12 @@ The `--keyless` build keeps SingleFile’s public Woleet placeholder in both arc
 
 ## Refresh the public downloads
 
-The README links directly to the installable ZIP on this fork’s `main` branch. Its filename stays the same across versions. When updating the published extension, run the keyless build above, test the Firefox ZIP, then copy both outputs from that build into the checkout’s `downloads/` folder.
+Include the four-part Firefox version in both public ZIP filenames and in their README links. Keep the existing unversioned addresses working for readers who bookmarked them. After a keyless build, test the Firefox ZIP and copy the exact files from that build into `downloads/`.
 
 ```sh
+version=$(node -p 'require("./manifest.json").version')
+cp singlefile-extension-firefox.zip "downloads/Llaquetian-Get-Single-File-Firefox-$version.zip"
+cp singlefile-extension-source.zip "downloads/Llaquetian-Get-Single-File-Source-$version.zip"
 cp singlefile-extension-firefox.zip downloads/Llaquetian-Get-Single-File-Firefox.zip
 cp singlefile-extension-source.zip downloads/Llaquetian-Get-Single-File-Source.zip
 ```

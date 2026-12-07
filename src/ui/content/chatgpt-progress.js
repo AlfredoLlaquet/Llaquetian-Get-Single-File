@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Llaquetian Get Single File, 2026-12-01.
-/* global document */
+/* global browser, document */
 
 import { createElement, getMessage, showInTopLayer } from "./content-ui.js";
 
@@ -56,6 +56,9 @@ export function startConversationProgress(signal, onCancel) {
 	status.setAttribute("role", "status");
 	const count = document.createElement("div");
 	count.dataset.count = "";
+	const visualCount = document.createElement("div");
+	visualCount.dataset.visualizations = "";
+	visualCount.hidden = true;
 	const details = document.createElement("details");
 	const heading = document.createElement("summary");
 	heading.setAttribute("aria-live", "polite");
@@ -101,12 +104,18 @@ export function startConversationProgress(signal, onCancel) {
 		count.textContent = getMessage("logPanelConversation") + " · " + total;
 	}
 
+	function onVisualProgress(captured, detected) {
+		visualCount.hidden = !detected;
+		visualCount.textContent = browser.i18n.getMessage("chatCaptureVisualizationCount", [String(captured), String(detected)]);
+	}
+
 	signal.addEventListener("abort", releasePause, { once: true });
-	panel.append(status, count, details, pauseButton, makeButton("optionsCancelButton", onCancel));
+	panel.append(status, count, visualCount, details, pauseButton, makeButton("optionsCancelButton", onCancel));
 	displayPhase();
 	onProgress(0);
 	return {
 		onProgress,
+		onVisualProgress,
 		onWarning,
 		onPhase(nextPhase) {
 			if (nextPhase != phase) {
@@ -117,9 +126,10 @@ export function startConversationProgress(signal, onCancel) {
 		waitIfPaused() {
 			return pause?.then(() => signal.throwIfAborted());
 		},
-		finishCollection(total, messages) {
+		finishCollection(total, messages, visualizationCounts) {
 			releasePause();
 			onProgress(total);
+			onVisualProgress(visualizationCounts.captured, visualizationCounts.detected);
 			// A stalled message can finish loading on a later pass.
 			warnings.clear();
 			list.replaceChildren();
@@ -133,10 +143,10 @@ export function startConversationProgress(signal, onCancel) {
 			signal.removeEventListener("abort", releasePause);
 			releasePause();
 			host.remove();
-			if (completed && warnings.size) {
+			if (completed && (warnings.size || !visualCount.hidden)) {
 				const summary = createPanel("singlefile-conversation-summary");
 				summaryHost = summary.host;
-				summary.panel.append(count, details, makeButton("chatCaptureDismiss", clearConversationSummary));
+				summary.panel.append(count, visualCount, details, makeButton("chatCaptureDismiss", clearConversationSummary));
 			}
 		}
 	};

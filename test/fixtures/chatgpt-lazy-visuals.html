@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Lazy conversation graphics</title>
+<style>
+	body { margin: 0 }
+	#viewport { height: 420px; overflow: auto; overflow-anchor: none }
+	#rows { position: relative }
+	.row { position: absolute; left: 0; right: 0 }
+	.markdown { display: flex; flex-direction: column; align-items: flex-start }
+	p { line-height: 20px; margin: 0 }
+	#overlay { position: fixed; inset: 0 0 auto; height: 420px; overflow: hidden; pointer-events: none }
+</style>
+<main>
+	<div id="viewport" data-scroll-root><div id="rows"></div></div>
+</main>
+<div id="overlay"></div>
+<div id="pool" hidden inert></div>
+<script>
+	const viewport = document.getElementById("viewport"), rows = document.getElementById("rows");
+	const portal = new URLSearchParams(location.search).get("layout") == "portal-visuals";
+	const total = 24, width = 280, height = 76;
+	const rowStarts = [0], contents = [], liveRows = new Map();
+	const warmed = new Set(portal ? [] : [1, 2, 30]);
+	const paints = new Set();
+	const portals = new Map(), overlay = document.getElementById("overlay"), pool = document.getElementById("pool");
+	const groups = new Map();
+	let next = 1, maxMounted = 0;
+	for (let turn = 1; turn <= total; turn++) {
+		const numbers = [];
+		if (portal) {
+			if (turn == 6) numbers.push(1, 2, 3);
+			if (turn == 14) numbers.push(4, 5);
+			if (turn == 20) numbers.push(6);
+		} else if (turn % 2 == 0) {
+			for (let i = 0; i < (turn == 14 ? 8 : 2); i++) numbers.push(next++);
+		}
+		contents.push(numbers);
+		// The last chart follows a long passage, so warming it cannot warm the preceding chart.
+		const size = numbers.length ? 36 + numbers.length * 176 + (turn == total ? 320 : 0) : turn == 3 ? 430 : 120;
+		rowStarts.push(rowStarts.at(-1) + size);
+	}
+	rows.style.height = rowStarts.at(-1) + "px";
+
+	function colorOf(number) {
+		return "rgb(" + (30 + 5 * number) + "," + (62 + 3 * number) + "," + (205 - 4 * number) + ")";
+	}
+
+	function makeSurface(number, app = false) {
+		const color = colorOf(number);
+		const label = "Signal value " + number;
+		const style = "display:block;box-sizing:border-box;margin:0;border:0;width:" + width + "px;height:" + height + "px";
+		const paint = "background-color:" + color + ";background-image:linear-gradient(to right,transparent 65%,rgb(240,185,73) 65%);";
+		if (app || number % 3 == 1 || number == 30) {
+			const frame = document.createElement("iframe");
+			frame.setAttribute("sandbox", app ? "allow-scripts allow-same-origin" : "");
+			frame.title = app ? "Interactive app" : label;
+			frame.style.cssText = style;
+			const delayedPaint = app && number == 5;
+			let page = "<style>html{background:white}body{margin:0;height:100vh;" + (delayedPaint ? "visibility:hidden;" : "") + paint +
+				"}strong{display:block;padding:45px 0 0 8px}</style><strong>" + label + "</strong>";
+			if (delayedPaint) {
+				// The sandbox handshake exposes the iframe before its chart has drawn.
+				// This mutation happens entirely inside the opaque frame.
+				page += "<script>setTimeout(() => { document.body.style.visibility = 'visible' }, 6500)<" + "/script>";
+			}
+			if (app) {
+				// A data: document gives this local test the production frame's separate origin.
+				frame.setAttribute("partition", "");
+				frame.referrerPolicy = "no-referrer";
+				frame.src = "data:text/html;charset=utf-8," + encodeURIComponent(page);
+			} else {
+				frame.srcdoc = page;
+			}
+			return frame;
+		}
+		if (number % 3 == 2) {
+			const canvas = document.createElement("canvas");
+			canvas.width = width; canvas.height = height;
+			canvas.style.cssText = style;
+			canvas.setAttribute("aria-label", label);
+			const ctx = canvas.getContext("2d");
+			ctx.fillStyle = color; ctx.fillRect(0, 0, width, height);
+			ctx.fillStyle = "rgb(240,185,73)"; ctx.fillRect(width * 0.65, 0, width, height);
+			ctx.fillStyle = "black"; ctx.fillText(label, 8, 56);
+			return canvas;
+		}
+		// Readings 9 and 21 are ordinary styled divs inside unmarked divs, even after hydration.
+		const card = document.createElement(number % 2 ? "div" : "figure");
+		if (card.localName == "figure") card.setAttribute("aria-label", label);
+		if (number % 4 == 0) card.dataset.wideMarkdownBlockKind = "visualization";
+		card.style.cssText = style + ";" + paint;
+		const value = document.createElement("strong");
+		value.style.cssText = "display:block;padding:45px 0 0 8px";
+		value.textContent = label;
+		card.append(value);
+		return card;
+	}
+
+	function alignPortals() {
+		for (const [anchor, group] of portals) {
+			const box = anchor.getBoundingClientRect();
+			group.style.left = box.left + "px";
+			group.style.top = box.top + "px";
+		}
+	}
+
+	function mountApp(before, number, cleanups) {
+		const retained = number <= 3, detached = number <= 2;
+		let anchor, pending;
+		if (retained) {
+			anchor = document.createElement("div");
+			anchor.setAttribute("data-visualization-frame-anchor", JSON.stringify(["message", "file-" + number]));
+			// Several charts may share the overlay owner and iframe title.
+			anchor.setAttribute("data-overlay-owner", "conversation-widgets");
+			anchor.style.cssText = "width:280px;height:76px";
+			before.after(anchor);
+		} else {
+			before.style.marginBottom = height + "px";
+			pending = document.createElement("span");
+			pending.hidden = true;
+			pending.setAttribute("data-response-widget-pending", "");
+			before.after(pending);
+		}
+		let timers = [];
+		const trigger = anchor || before;
+		function expose() {
+			if (number == 6) {
+				observer.disconnect();
+				const wrapper = document.createElement("div");
+				wrapper.style.display = "contents";
+				wrapper.setAttribute("data-chart-content-reference", "0");
+				wrapper.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" data-d-component="chart" width="280" height="76" ' +
+					'viewBox="0 0 280 76" role="img" aria-label="Signal chart 6"><rect width="280" height="76" fill="' + colorOf(number) +
+					'"/><rect x="182" width="98" height="76" fill="rgb(240,185,73)"/><text x="8" y="56">Signal value 6</text></svg>';
+				before.style.marginBottom = "";
+				before.after(wrapper);
+				pending.remove();
+				warmed.add(number);
+				return;
+			}
+			let group = groups.get(number);
+			if (!group) {
+				group = document.createElement("div");
+				group.className = "relative isolate h-full w-full flow-root overflow-hidden";
+				group.setAttribute("role", "group");
+				group.setAttribute("aria-busy", "false"); // The iframe still has to start.
+				group.style.cssText = "box-sizing:border-box;width:280px;height:76px;overflow:hidden;pointer-events:auto";
+				const frame = makeSurface(number, true);
+				frame.inert = true;
+				frame.setAttribute("aria-hidden", "true");
+				frame.style.visibility = "hidden";
+				group.style.background = "repeating-linear-gradient(90deg,#bbb 0 20px,#eee 20px 40px)";
+				group.append(frame);
+				groups.set(number, group);
+				pool.append(group);
+			}
+			if (detached) {
+				group.style.position = "absolute";
+				group.setAttribute("data-overlay-owner", "conversation-widgets");
+				overlay.append(group);
+				portals.set(anchor, group);
+				alignPortals();
+			} else if (anchor) {
+				anchor.append(group);
+			} else {
+				before.style.marginBottom = "";
+				before.after(group);
+			}
+			function ready() {
+				const frame = group.firstElementChild;
+				frame.inert = false;
+				frame.removeAttribute("aria-hidden");
+				frame.style.visibility = "";
+				group.style.background = "";
+				pending?.remove();
+				warmed.add(number);
+			}
+			if (warmed.has(number)) ready();
+			else timers.push(setTimeout(ready, number == 2 ? 18000 : 950));
+		}
+		const observer = new IntersectionObserver(([entry]) => {
+			if (entry.intersectionRatio < 0.65) {
+				timers.forEach(clearTimeout);
+				timers = [];
+				return;
+			}
+			if (warmed.has(number)) expose();
+			// Reading 4 is just a hidden pending marker for nearly eight seconds.
+			else timers.push(setTimeout(expose, retained ? 350 : number == 4 ? 7800 : 2050));
+		}, {root: viewport, threshold: 0.65});
+		observer.observe(trigger);
+		cleanups.push(() => {
+			observer.disconnect();
+			timers.forEach(clearTimeout);
+			portals.delete(anchor);
+			const group = groups.get(number);
+			if (group) pool.append(group);
+		});
+	}
+
+	function addGraphic(host, number, cleanups) {
+		const before = document.createElement("p"), after = document.createElement("p");
+		before.textContent = "Before reading " + number + ".";
+		after.textContent = "After reading " + number + ".";
+		after.style.marginBottom = "60px";
+		host.append(before, after);
+		if (portal) {
+			mountApp(before, number, cleanups);
+			return;
+		}
+		let placeholder;
+		if (number % 4 == 0) {
+			// The reader can see the introduction, but the graphic has no element until hydration.
+			before.style.marginBottom = height + "px";
+		} else {
+			placeholder = document.createElement("div");
+			placeholder.style.cssText = "width:" + width + "px;height:" + height + "px";
+			if (number % 4 == 2) placeholder.style.background = "linear-gradient(to right,#eee,#ddd)";
+			if (number % 4 == 3) placeholder.dataset.testid = "genui-block";
+			before.after(placeholder);
+		}
+		function hydrate() {
+			const surface = makeSurface(number);
+			if (placeholder) {
+				placeholder.style.background = "";
+				placeholder.append(surface);
+			} else {
+				before.style.marginBottom = "";
+				before.after(surface);
+			}
+			warmed.add(number);
+			paints.add(number);
+			document.documentElement.dataset.hydratedGraphics = [...paints].sort((a, b) => a - b).join(",");
+		}
+		if (warmed.has(number)) {
+			hydrate();
+			return;
+		}
+		const trigger = placeholder || before;
+		let timer;
+		const observer = new IntersectionObserver(([entry]) => {
+			clearTimeout(timer);
+			if (entry.intersectionRatio < 0.65) return;
+			timer = setTimeout(() => {
+				const box = trigger.getBoundingClientRect(), view = viewport.getBoundingClientRect();
+				if (!trigger.isConnected || Math.min(box.bottom, view.bottom) - Math.max(box.top, view.top) < box.height * 0.65) return;
+				observer.disconnect();
+				hydrate();
+			}, [3150, 2200, 2700, 3200][(number >> 2) % 4]);
+		}, {root: viewport, threshold: 0.65});
+		observer.observe(trigger);
+		cleanups.push(() => { clearTimeout(timer); observer.disconnect(); });
+	}
+
+	function createRow(turn) {
+		const row = document.createElement("section"), cleanups = [];
+		row.className = "row";
+		const role = turn % 2 ? "user" : "assistant";
+		row.dataset.testid = "conversation-turn-" + turn;
+		row.dataset.turnId = "turn-" + turn;
+		row.dataset.turn = role;
+		row.style.top = rowStarts[turn - 1] + "px";
+		row.style.height = rowStarts[turn] - rowStarts[turn - 1] + "px";
+		const owner = document.createElement("div"), host = document.createElement("div");
+		owner.dataset.messageAuthorRole = role;
+		owner.dataset.messageId = "message-" + turn;
+		host.className = "markdown";
+		owner.append(host);
+		row.append(owner);
+		const intro = document.createElement("p");
+		intro.textContent = turn == 5 || turn == 19 ? "Repeat this question." : "Message " + turn;
+		host.append(intro);
+		for (const number of contents[turn - 1]) {
+			if (number == 30) {
+				for (let line = 1; line <= 16; line++) {
+					const p = document.createElement("p");
+					p.textContent = "Discussion before the final reading, line " + line + ".";
+					host.append(p);
+				}
+			}
+			addGraphic(host, number, cleanups);
+		}
+		if (portal && turn == 6) {
+			host.insertAdjacentHTML("beforeend", '<div role="toolbar"><button aria-busy="true">' +
+				'<span role="status" aria-label="Loading visualization">Copy chart</span></button></div>');
+		}
+		return {row, cleanups};
+	}
+
+	function renderWindow() {
+		// Keep neighboring DOM nodes mounted during small scrolls. A genuinely departed row and its timers are discarded.
+		let following = null;
+		for (let turn = total; turn > 0; turn--) {
+			let entry = liveRows.get(turn);
+			if (rowStarts[turn] >= viewport.scrollTop - 100 && rowStarts[turn - 1] <= viewport.scrollTop + viewport.clientHeight + 100) {
+				if (!entry) {
+					entry = createRow(turn);
+					rows.insertBefore(entry.row, following);
+					liveRows.set(turn, entry);
+				}
+				following = entry.row;
+			} else if (entry) {
+				entry.cleanups.forEach(stop => stop());
+				entry.row.remove();
+				liveRows.delete(turn);
+			}
+		}
+		maxMounted = Math.max(liveRows.size, maxMounted);
+		document.documentElement.dataset.maxMounted = maxMounted;
+		if (portal) alignPortals();
+	}
+	viewport.scrollTop = rowStarts.at(-1);
+	renderWindow();
+	viewport.addEventListener("scroll", renderWindow);
+</script>
+</html>

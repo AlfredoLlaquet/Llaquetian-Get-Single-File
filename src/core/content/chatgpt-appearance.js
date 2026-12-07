@@ -5,7 +5,7 @@
 import { blobDataURL, copyUserAttachments, readImage } from "./chatgpt-attachments.js";
 
 import { generatedImageStatus, generatedImageTile } from "./chatgpt-generated-images.js";
-import { visualizationMarker } from "./chatgpt-visualizations.js";
+import { nativeVisualization, visualizationMarker } from "./chatgpt-visualizations.js";
 
 async function inlineBlob(url, doc, image, signal) {
 	try {
@@ -462,14 +462,18 @@ function copyNode(source, context, insideMath = false, insideCitation = false) {
 	if (context.visualMarks.has(source)) {
 		const index = context.visualMarks.get(source);
 		const marker = visualizationMarker(archive, index);
-		// Native drawings remain a usable fallback if Firefox cannot photograph the widget.
-		if (!source.querySelector("iframe,[aria-busy='true'],[role='progressbar'],[role='status']") &&
-			(source.matches("canvas,svg") || source.querySelector("canvas,svg:not([aria-hidden='true']),img"))) {
+		// Retain readable HTML, vector graphics and canvas snapshots as fallback content.
+		// Only native graphics whose content is already usable can stand in for the full still.
+		const native = nativeVisualization(source);
+		if (native || source.matches("canvas") || !source.querySelector("iframe") && source.querySelector("canvas")) {
 			context.visualMarks.delete(source);
 			const fallback = copyNode(source, context, insideMath, insideCitation);
 			context.visualMarks.set(source, index);
 			if (fallback) {
 				marker.append(fallback);
+				if (native) {
+					marker.setAttribute("data-native-visualization", "");
+				}
 			}
 		}
 		return marker;

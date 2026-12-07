@@ -9,7 +9,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       -
         name: Checkout sources
@@ -61,6 +61,17 @@ jobs:
             exit 1
           fi
           unzip -p singlefile-extension-firefox.zip lib/single-file-extension-background.js | grep -q WOLEET_API_KEY_PLACEHOLDER
+      -
+        name: Check the packaged Firefox add-on on delayed conversation graphics
+        run: |
+          python3 -m venv "$RUNNER_TEMP/chatgpt-tests"
+          "$RUNNER_TEMP/chatgpt-tests/bin/pip" install selenium==4.54.0
+          curl -fsSL --retry 3 https://github.com/mozilla/geckodriver/releases/download/v0.37.1/geckodriver-v0.37.1-linux64.tar.gz -o "$RUNNER_TEMP/geckodriver.tar.gz"
+          tar -xzf "$RUNNER_TEMP/geckodriver.tar.gz" -C "$RUNNER_TEMP" geckodriver
+          export GECKODRIVER="$RUNNER_TEMP/geckodriver"
+          FIREFOX_BINARY=$(npx --yes @puppeteer/browsers install firefox@stable --path "$RUNNER_TEMP/browsers" | tail -1 | cut -d' ' -f2-)
+          export FIREFOX_BINARY
+          "$RUNNER_TEMP/chatgpt-tests/bin/python" test/firefox-chatgpt.py singlefile-extension-firefox.zip lazy-visuals-30 portal-visuals
 
   # The functional suite of single-file-tests drives this extension in a real browser and checks the
   # files it saves, the way the release gate does on a packaged build. A group that fails makes the

@@ -457,7 +457,7 @@ async function prepareChatGPTConversation(options) {
 			conversationProgress = startConversationProgress(signal, cancelSave);
 		}
 		ui.onCollectConversation(0, options);
-		const { content, url, turnCount, warnings } = await collectChatGPTConversation({
+		const { content, url, turnCount, warnings, visualizationCounts } = await collectChatGPTConversation({
 			doc: document, signal,
 			captureRegion: rect => sendMessage({ method: "tabs.getConversationGraphic", rect }),
 			onProgress(count) {
@@ -466,13 +466,14 @@ async function prepareChatGPTConversation(options) {
 			},
 			onPhase: conversationProgress?.onPhase,
 			onWarning: conversationProgress?.onWarning,
+			onVisualProgress: conversationProgress?.onVisualProgress,
 			waitIfPaused: conversationProgress?.waitIfPaused
 		});
 		options.content = content;
 		options.url = url;
 		options.worklets = [];
 		ui.onCollectConversation(turnCount, options, true);
-		conversationProgress?.finishCollection(turnCount, warnings);
+		conversationProgress?.finishCollection(turnCount, warnings, visualizationCounts);
 	} finally {
 		conversationController = undefined;
 	}
