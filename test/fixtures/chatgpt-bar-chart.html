@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Bars drawn in a ChatGPT reply</title>
+<style>
+	body { margin: 0; background: white }
+	main { height: 440px; overflow: auto }
+	section { margin: 0 auto; width: 80%; max-width: 720px }
+	.chart, .track, .bar { display: flex; flex-direction: column; box-sizing: border-box }
+	.transcript { max-width: 720px; margin: 0 auto; padding: 0 12px }
+	li[data-message-role] { display: grid; min-width: 0; max-width: 100%; gap: 4px }
+	[data-d-auto-spacing] > * + * { margin-inline-start: 8px }
+	.row { display: flex; align-items: center; min-height: 28px }
+	.track { flex: 1; min-width: 0 }
+	.bar { flex: none; border-radius: 2px; background: #6489bd }
+	p[data-d-component="text"] { margin-block: 0; max-width: 100% }
+	.variable { width: var(--x-width); height: var(--x-height, auto) }
+	.class-sized { height: 9px }
+</style>
+<main>
+	<section data-testid="conversation-turn-1" data-turn="user"><div data-message-author-role="user" data-message-id="prompt"><p>Show the comparison.</p></div></section>
+	<ol class="transcript"><li data-testid="conversation-turn-2" data-turn="assistant" data-message-role="assistant"><div data-message-author-role="assistant" data-message-id="answer"><div data-response-body>
+		<p>Before the chart</p><div id="bars" data-d-component="card" class="chart"></div><p>After the chart</p>
+		<div id="prose" style="--x-height:1px;width:100%;height:28px;overflow:hidden">
+			<p>A paragraph that can wrap and expand in the offline conversation.</p><p>The rest of the reply stays readable.</p>
+		</div>
+	</div></div></li></ol>
+</main>
+<script>
+	const chart = document.querySelector("#bars");
+	const percentages = [100, 68.3, 27.5, 6, 42, 0];
+	for (const mode of ["direct", "variable"]) {
+		for (const [index, percent] of percentages.entries()) {
+			const row = document.createElement("div");
+			row.className = "row";
+			row.dataset.dComponent = "row";
+			row.setAttribute("data-d-auto-spacing", "");
+			row.innerHTML = '<p data-d-component="text">Item ' + (index + 1) + '</p><div data-d-component="box" class="track"><div class="bar" data-d-component="box"></div></div><p data-d-component="text">' + percent + '%</p>';
+			const [label, track, value] = row.children;
+			const bar = track.firstElementChild;
+			bar.id = mode + "-" + index;
+			const height = index % 2 === 0 ? 16 : 11;
+			for (const [element, width] of [[label, "82px"], [bar, percent + "%"], [value, "54px"]]) {
+				if (mode === "direct") element.style.width = width;
+				else {
+					element.classList.add("variable");
+					element.style.setProperty("--x-width", width);
+				}
+			}
+			if (mode === "direct") bar.style.height = height + "px";
+			else bar.style.setProperty("--x-height", height + "px");
+			chart.append(row);
+		}
+	}
+	const cssBar = document.createElement("div");
+	cssBar.id = "class-sized";
+	cssBar.className = "bar class-sized";
+	cssBar.style.width = "20%";
+	chart.append(cssBar);
+</script>

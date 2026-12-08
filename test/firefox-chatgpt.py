@@ -12,6 +12,7 @@ retained sandbox and hidden pending markers. Use graphic-colors to compare the l
 and archived colors of fading and deliberately translucent charts. Use renderer-content
 for permanently covered and empty charts or renderer-many for 30 mixed covered and late charts. Each reopens the archive offline.
 Use reply-images to check 30 ready PNG illustrations whose previews have different opacity.
+Use bar-chart to check the size and color of bars drawn with HTML and CSS after saving and resizing.
 All chat text is synthetic.
 Use shortcut-window and shortcut-selection to press the fork's default Ctrl+Alt+E.
 """
@@ -60,6 +61,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
                 fixture = FIXTURE.with_name("chatgpt-renderer-content.html")
             elif layout in ("reply-images", "reply-images-unavailable"):
                 fixture = FIXTURE.with_name("chatgpt-reply-images.html")
+            elif layout == "bar-chart":
+                fixture = FIXTURE.with_name("chatgpt-bar-chart.html")
             elif layout == "graphic-colors":
                 fixture = FIXTURE.with_name("chatgpt-graphic-colors.html")
             mime, data = "text/html; charset=utf-8", fixture.read_bytes()
@@ -668,6 +671,75 @@ def run_graphic_colors(driver, extension_id, origin, downloads):
             driver.execute_script("Services.io.offline = false")
 
 
+def measure_bars(driver):
+    chart = driver.find_element(By.ID, "bars")
+    driver.execute_async_script("""
+        const [chart, done] = arguments;
+        chart.scrollIntoView({block: "center", behavior: "instant"});
+        requestAnimationFrame(() => requestAnimationFrame(() => done(true)));
+    """, chart)
+    screenshot = "data:image/png;base64," + driver.get_screenshot_as_base64()
+    return driver.execute_async_script("""
+        const [chart, screenshot, done] = arguments;
+        const image = new Image();
+        image.onload = () => {
+            const canvas = document.createElement("canvas");
+            canvas.width = image.naturalWidth;
+            canvas.height = image.naturalHeight;
+            const context = canvas.getContext("2d");
+            context.drawImage(image, 0, 0);
+            done(Array.from(chart.querySelectorAll("[id]"), bar => {
+                const rect = bar.getBoundingClientRect(), track = bar.parentElement;
+                const row = track.parentElement;
+                const x = Math.floor((rect.left + rect.width / 2) * canvas.width / innerWidth);
+                const y = Math.floor((rect.top + rect.height / 2) * canvas.height / innerHeight);
+                const painted = rect.width && rect.height ? Array.from(context.getImageData(x, y, 1, 1).data).slice(0, 3) : null;
+                return [bar.id, rect.width / track.getBoundingClientRect().width, rect.height, painted,
+                    track === chart ? [] : [row.firstElementChild.offsetWidth, row.lastElementChild.offsetWidth,
+                        Math.round(row.lastElementChild.getBoundingClientRect().left - track.getBoundingClientRect().right),
+                        row.getBoundingClientRect().right <= document.documentElement.clientWidth + 1]];
+            }));
+        };
+        image.src = screenshot;
+    """, chart, screenshot)
+
+
+def run_bar_chart(driver, extension_id, origin, downloads):
+    widths = [1120, 620]
+    driver.set_window_size(widths[0], 840)
+    driver.get(origin + CHAT + "?layout=bar-chart")
+    live = {}
+    for width in widths:
+        driver.set_window_size(width, 840)
+        live[width] = measure_bars(driver)
+        assert len(live[width]) == 13
+        assert all(height > 0 and (rgb == [100, 137, 189] if fraction else rgb is None)
+                   for _, fraction, height, rgb, _ in live[width])
+        assert all(bar[4] == [82, 54, 8, True] for bar in live[width][:-1])
+    driver.set_window_size(widths[0], 840)
+    before = set(downloads.glob("*.html"))
+    click_toolbar(driver, extension_id)
+    archive = wait_for_file(driver, downloads, before, WebDriverWait(driver, 150), "bar-chart")
+    with driver.context("chrome"):
+        driver.execute_script("Services.io.offline = true")
+    try:
+        driver.get(archive.as_uri())
+        assert not driver.execute_script("return navigator.onLine")
+        assert len(driver.find_elements(By.CSS_SELECTOR, "article")) == 2
+        assert not driver.find_elements(By.CSS_SELECTOR, "footer[data-capture-warnings]")
+        for width in widths:
+            driver.set_window_size(width, 840)
+            saved = measure_bars(driver)
+            assert len(saved) == len(live[width])
+            for original, bar in zip(live[width], saved):
+                assert original[0] == bar[0] and abs(original[1] - bar[1]) < .001 and original[2:] == bar[2:], (width, original, bar)
+            assert driver.execute_script("const p = document.querySelector('#prose'); return p.clientHeight >= p.scrollHeight")
+        print("PASS bar-chart: bar heights, relative lengths, label widths and painted pixels at two window widths", flush=True)
+    finally:
+        with driver.context("chrome"):
+            driver.execute_script("Services.io.offline = false")
+
+
 def run_reply_images(driver, extension_id, origin, downloads, mode):
     missing = mode == "reply-images-unavailable"
     driver.get(origin + CHAT + "?layout=" + mode)
@@ -801,6 +873,8 @@ def run_standard_save(driver, extension_id, origin, downloads, mode):
 
 
 def run_case(driver, extension_id, origin, downloads, mode):
+    if mode == "bar-chart":
+        return run_bar_chart(driver, extension_id, origin, downloads)
     if mode in ("reply-images", "reply-images-unavailable"):
         return run_reply_images(driver, extension_id, origin, downloads, mode)
     if mode in ("renderer-content", "renderer-many"):
@@ -888,7 +962,7 @@ def main():
     package = Path(sys.argv[1]).resolve(strict=True)
     modes = sys.argv[2:] or ["window", "shells", "hydrate", "reverse", "transcript", "long", "window-500", "reverse-500",
                             "gap", "empty", "busy", "incomplete", "completing", "anonymous", "tool", "accessories", "stream", "stream-late",
-                            "disclosure", "attachments", "visuals", "missing-visual", "lazy-visuals-30", "portal-visuals", "graphic-colors", "reply-images", "reply-images-unavailable", "renderer-content", "renderer-many", "deleted-images", "mixed", "no-messages", "cancel", "navigate", "navigate-late", "branch", "ordinary", "selection", "frame",
+                            "disclosure", "attachments", "visuals", "missing-visual", "lazy-visuals-30", "portal-visuals", "graphic-colors", "bar-chart", "reply-images", "reply-images-unavailable", "renderer-content", "renderer-many", "deleted-images", "mixed", "no-messages", "cancel", "navigate", "navigate-late", "branch", "ordinary", "selection", "frame",
                             "shortcut-window", "shortcut-selection"]
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)

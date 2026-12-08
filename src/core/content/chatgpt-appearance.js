@@ -256,7 +256,9 @@ function inlineMargins(properties, style, source) {
 		(source.parentElement && Math.abs(source.getBoundingClientRect().width - source.parentElement.clientWidth) < 1));
 	properties.set("margin-left", centered ? "auto" : left);
 	properties.set("margin-right", centered ? "auto" : right);
-	if (!centered && style.maxWidth != "none" && (parseFloat(left) > 0) != (parseFloat(right) > 0)) {
+	// ChatGPT adds a real margin between components in a row with automatic spacing.
+	if (!centered && style.maxWidth != "none" && (parseFloat(left) > 0) != (parseFloat(right) > 0) &&
+		!source.parentElement?.matches("[data-d-auto-spacing],[data-w-auto-spacing]")) {
 		properties.set(parseFloat(left) > 0 ? "margin-left" : "margin-right", "auto");
 	}
 }
@@ -315,6 +317,20 @@ function preserveTableRegion(table, context) {
 	tableStyles.set(table, { "min-width": minimum, width: "fit-content" });
 }
 
+function authoredSize(source, style, dimension, logicalDimension, component) {
+	const inline = source.style?.[dimension] || source.style?.[logicalDimension];
+	// On shared pages ChatGPT sets a custom property on each sized component.
+	// Keep a percentage as a percentage so the bars still compare correctly after resizing.
+	const variable = "--x-" + dimension;
+	if (component && source.style?.getPropertyValue(variable) && (!inline || inline == "var(" + variable + ")")) {
+		const value = style.getPropertyValue(variable).trim();
+		if (source.ownerDocument.defaultView.CSS.supports(dimension, value)) {
+			return value;
+		}
+	}
+	return inline && (/var\(/i.test(inline) ? style.getPropertyValue(dimension) : inline);
+}
+
 function appearance(source, target, context, math, citation) {
 	const style = getStyle(source, context), properties = new Map();
 	addProperties(properties, style, TEXT);
@@ -327,6 +343,13 @@ function appearance(source, target, context, math, citation) {
 		addProperties(properties, style, FLEX);
 		if (style.display.includes("grid")) {
 			addProperties(properties, style, ["grid-auto-flow", "grid-template-columns", "grid-template-rows", "justify-items"]);
+			// Firefox reports even the implicit column of a shared conversation's message in pixels.
+			// Let that column fill the reading area and its rows grow with the text in the offline window.
+			if (source.matches("li[data-message-role]") && /^\d+(?:\.\d+)?px$/.test(style.gridTemplateColumns) &&
+				Math.abs(parseFloat(style.gridTemplateColumns) - contentWidth(source, context)) <= 1) {
+				properties.set("grid-template-columns", "minmax(0,1fr)");
+				properties.delete("grid-template-rows");
+			}
 		}
 	}
 	const parent = layoutParent(source, context);
@@ -369,17 +392,28 @@ function appearance(source, target, context, math, citation) {
 			properties.set("aspect-ratio", parseFloat(style.width) + " / " + parseFloat(style.height));
 			properties.set("height", "auto");
 		}
-	} else if (source.style?.width || source.style?.inlineSize) {
-		const inline = source.style.width || source.style.inlineSize;
-		properties.set("width", /var\(/i.test(inline) ? style.width : inline);
 	} else {
-		// ChatGPT's scrollable tables use nested fit-content boxes whose measured width happens
-		// to match the table. Replacing either with 100% makes every cell expand to the scroll area.
-		const intrinsic = context.state.intrinsicWidths.filter(([, selector]) => source.matches(selector));
-		if (intrinsic.length == 1) {
-			properties.set("width", intrinsic[0][0]);
-		} else if (!intrinsic.length && context.state.unreadable && source.classList.contains("w-fit")) {
-			properties.set("width", "fit-content"); // The app can serve its utility CSS from an unreadable stylesheet.
+		const component = source.matches("[data-d-component],[data-w-component]");
+		const width = authoredSize(source, style, "width", "inlineSize", component);
+		if (width) {
+			properties.set("width", width);
+		} else {
+			// ChatGPT's scrollable tables use fit-content boxes. Replacing their widths with 100% expands the cells.
+			const intrinsic = context.state.intrinsicWidths.filter(([, selector]) => source.matches(selector));
+			if (intrinsic.length == 1) {
+				properties.set("width", intrinsic[0][0]);
+			} else if (!intrinsic.length && context.state.unreadable && source.classList.contains("w-fit")) {
+				properties.set("width", "fit-content");
+			}
+		}
+		// An empty colored box can be a chart bar. Its contents cannot supply its height offline.
+		// Keep message shells free to grow as the conversation wraps in a different window.
+		const paintedBox = source.matches("div:empty,span:empty") && !transparent(style.backgroundColor);
+		if (source != context.turn && (component || paintedBox)) {
+			const height = authoredSize(source, style, "height", "blockSize", component);
+			if (height || paintedBox && parseFloat(style.height) > 0) {
+				properties.set("height", height || style.height);
+			}
 		}
 	}
 	if (math) {
