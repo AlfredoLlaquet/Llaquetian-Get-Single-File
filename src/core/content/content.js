@@ -459,7 +459,8 @@ async function prepareChatGPTConversation(options) {
 		ui.onCollectConversation(0, options);
 		const { content, url, turnCount, warnings, visualizationCounts } = await collectChatGPTConversation({
 			doc: document, signal,
-			captureRegion: rect => sendMessage({ method: "tabs.getConversationGraphic", rect }),
+			captureRegion: (rect, frame) => sendMessage({ method: "tabs.getConversationGraphic", rect,
+				frameId: frame && browser.runtime.getFrameId?.(frame) }),
 			onProgress(count) {
 				ui.onCollectConversation(count, options);
 				conversationProgress?.onProgress(count);

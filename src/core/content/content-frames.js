@@ -21,4 +21,27 @@
  *   Source.
  */
 
+/* global browser, document, innerWidth, innerHeight */
+
 import "./../../lib/single-file/fetch/content/content-fetch.js";
+import { visualizationRevealing } from "./chatgpt-visualizations.js";
+
+browser.runtime.onMessage.addListener(message => {
+	if (message.method == "content.getConversationGraphicPaint") {
+		// Standalone visualizations may draw in another sandbox inside this one.
+		// Each frame reports only its reveal state and any visible graphic-sized frame.
+		const revealing = !!document.documentElement && visualizationRevealing(document.documentElement);
+		const frames = [];
+		if (!revealing && innerWidth && innerHeight) {
+			for (const frame of document.querySelectorAll("iframe")) {
+				const rect = frame.getBoundingClientRect();
+				if (Math.min(rect.right, innerWidth) - Math.max(0, rect.left) >= innerWidth / 2 &&
+					Math.min(rect.bottom, innerHeight) - Math.max(0, rect.top) >= innerHeight / 2 &&
+					frame.checkVisibility({ visibilityProperty: true })) {
+					frames.push(browser.runtime.getFrameId(frame));
+				}
+			}
+		}
+		return Promise.resolve({ revealing, frames });
+	}
+});

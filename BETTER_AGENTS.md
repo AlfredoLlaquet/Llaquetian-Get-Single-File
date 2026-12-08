@@ -54,6 +54,8 @@ A readable response can still lack its widget. Track the reply-relative interval
 
 A native app block can start as an inert iframe inside a visible reply and a chart-reference wrapper can have no box of its own. Distinguish the widget’s position in the text from the element that actually paints. Use the frame’s current placement and hit-test its rectangle before and after a screenshot. A shared overlay owner can describe several frames. Track each graphic across node replacement and keep its captured image or readable native content between the surrounding paragraphs. A blank reservation can justify giving the area more time. Only count a graphic when there is evidence of one.
 
+Before accepting a visualization still, check for transitions affecting the entire drawing, including a nested sandbox that paints it. A stable arrangement of pixels can be a faded preview. For very faint or dark samples without a running animation, check again for up to 7.5 seconds. A coherent change across the image can extend observation while the capture budget permits. A visible still is eligible when that budget expires even if the animation is still running. Check both the captured bitmap and the reopened HTML because a copied ancestor can apply opacity a second time. Preserve authored transparency, pastel palettes and the surrounding text. Once a still is accepted, or a native chart finishes its wait, resample the message styles. For a separately drawn frame whose logical wrapper has its own opacity, CSS anchor positioning puts the still over its original in-flow space. A reader without CSS anchor positioning shows that exceptional still directly after the wrapper.
+
 Recognize generated-image tombstones at the tile or status level. Keep the site’s label in that position, and keep sibling images, captions, and later turns independently. Recheck a mounted row on both image load and image error. Read available generated image bytes while the URL is still valid. A persistent media failure should reach the capture notes when it affects the saved file.
 
 ## Decisions and change history
@@ -81,6 +83,7 @@ Recognize generated-image tombstones at the tile or status level. Keep the site�
 | 2026-12-07 | Merged upstream stable [SingleFile 1.44.1](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.44.1) at `cd4010111071ac6d34a96839c6f3b9074d181dda`. | Took the container auto-save fix and help changes. CI pins the companion suite’s matching container-ID test at `4f5b164953ef834e343ea573cca0b9ea13db0389`. Kept the fork’s Firefox identity and public package paths. |
 | 2026-12-07 | Alfredo reported that 1.44.1.1 saved just the first two and last of 30 custom inline visualizations. A text-ready reply can contain neither an iframe nor a visible loading indicator, and some graphics are painted in a separate frame. | Version `1.44.1.2` tracks visible portions of replies and the graphics they contain, gives deferred content time to appear, revisits unresolved positions, and displays the saved and detected graphic counts. The packaged Firefox test checks the offline contents of every position in a 30-graphic conversation. |
 | 2026-12-07 | Alfredo requested that the ZIP in the repository identify its version. | The README links to versioned Firefox and corresponding source ZIPs. The previous unversioned download addresses receive identical bytes for existing bookmarks. |
+| 2026-12-08 | Alfredo reported that some archived graphics were washed out. The earlier Firefox ZIP captured his Crumb 3910 artwork mid-reveal in a local reproduction. A separate test also exposed duplicate application of a wrapper’s opacity. | Version `1.44.1.3` checks the whole-graphic reveal in the parent page and in nested frames and preserves author-defined opacity in the offline file. CI compares the finished colors in a toolbar download with the rendered conversation. |
 
 For changes predating the fork, the upstream commit above and its ancestors contain the original file-level history.
 
@@ -95,6 +98,16 @@ For changes predating the fork, the upstream commit above and its ancestors cont
 | `python3 test/firefox-chatgpt-appearance.py ./singlefile-extension-firefox.zip` | Compares the live conversation with the reopened offline archive in Firefox using the same browser and window size. |
 
 On the downloaded HTML, check the first and last messages, a message from the middle, order, repeated wording from distinct messages, and the rendering of rich content. Check that the open conversation returns to its reading position after the capture.
+
+### Visualization color verification for version 1.44.1.3, December 8, 2026
+
+A local Firefox 161.0.1 conversation used Alfredo’s full-color Crumb 3910 screenshot as the image inside an opaque iframe. The chat began scrolled away from the drawing. In separate runs the graphic appeared through a fade on its wrapper, a fade in the sandbox, a fade inside a second nested sandbox, or a JavaScript change after six seconds at 12.5% opacity. Firefox’s toolbar saved the conversation and the resulting HTML was reopened offline. The supplied screenshots served as the reference for these local reproductions.
+
+With the previous published ZIP, a dark purple pixel changed from (27, 21, 46) live to (225, 224, 228) inside the PNG. Alfredo’s washed-out screenshot measured (226, 225, 228) in the same area. The new capture kept the finished artwork at its original colors, including the faint details across the corrected timeline. A control that intentionally kept the whole chart at 12.5% opacity matched the permanently pale live reference.
+
+The `graphic-colors` regression uses synthetic charts with independently known swatches. It samples rendered colors in Firefox before collection, initiates a fresh toolbar save, then compares both the embedded bitmap and the reopened page. Separate checks cover an SVG’s translucent accent, a translucent wrapper shared with a caption, a frame drawn outside its logical wrapper, and a pale card. The procedure also checks the order of messages and each chart’s position between paragraphs. A separate native-SVG check disabled the screenshot callback. Version 1.44.1.2 froze the chart wrapper at opacity 0.125. The new collector saved opacity 1 after the reveal and preserved the drawing’s original fill opacity of 0.16. With only the nested-frame check disabled, the ten-second nested reveal incorrectly saved the purple swatch at (140, 137, 150). Enabling the check recovered all 24 swatches and both caption colors in the reopened file.
+
+The six-graphic color regression passed in Firefox 160.0 and 161.0.1. Both archived captions and the graphic in the translucent wrapper matched the originals. Removing CSS anchor positioning for the projected frame preserved its color and kept it in its own message. Firefox 160.0 upgraded the previous published ZIP in place and retained the customized keyboard shortcut and stored setting. Firefox 161.0.1 again saved all 30 deferred graphics in their original positions in 180 seconds. At widths of 540 and 1,100 pixels, the light and dark appearance tests retained all 28 sampled elements with a maximum measured layout difference of 0.00 pixels. Both 500-message conversations retained every message in order. The forward run took 244 seconds and the reverse run took 280 seconds. All 182 upstream Firefox functional checks, the 37 Node unit tests and repository-wide ESLint passed. Rebuilding the supplied extension sources reproduced all 20 production bundles.
 
 ### Deferred visualization verification for version 1.44.1.2, December 7, 2026
 
@@ -204,7 +217,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `.github/FUNDING.yml` | Upstream funding links recognized by GitHub. |
 | `.github/ISSUE_TEMPLATE/bug_report.md` | GitHub template for reporting a reproducible defect. |
 | `.github/ISSUE_TEMPLATE/feature_request.md` | GitHub template for proposing a feature. |
-| `.github/workflows/ci.yml` | Installs dependencies, lints, tests, builds, and checks committed output and package invariants. Runs the packaged Firefox add-on against the delayed-graphic and detached-frame cases and runs the pinned upstream functional suite with the fork’s archive identity assertion. |
+| `.github/workflows/ci.yml` | Installs dependencies, lints, tests, builds, and checks committed output and package invariants. Runs the packaged Firefox add-on against the delayed-graphic, detached-frame and archived color cases and runs the pinned upstream functional suite with the fork’s archive identity assertion. |
 | `.github/workflows/publish.yml` | Inherited Firefox publishing workflow with credential checks, validation and store-submission steps. |
 
 ### Firefox translations
@@ -237,11 +250,11 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `src/index.js` | Public bridge for injecting capture scripts and obtaining page data with the extension fetch adapters. |
 | `src/core/common/download.js` | Shared page-delivery code for foreground saving, sharing and transfer to the background. |
 | `src/core/content/content-bootstrap.js` | Initializes per-tab state, handles autosave lifecycle and shortcuts, and recognizes saved pages. |
-| `src/core/content/content-frames.js` | Registers extension fetch support in page frames. |
+| `src/core/content/content-frames.js` | Registers extension fetch support in page frames. Reports full-graphic fades and visible nested frames when the conversation collector checks a visualization. |
 | `src/core/content/content.js` | Handles save and capture messages in the top-level tab, gathers capture input, calls SingleFile and handles progress or cancellation. |
-| `src/core/content/chatgpt-conversation.js` | Recognizes conversation routes, tracks visible regions within replies, waits for pending widgets, revisits incomplete windows and assembles messages and recovery notes in order. |
-| `src/core/content/chatgpt-appearance.js` | Copies the live message presentation, places uploaded pictures above their owning prompt and prepares the styled offline conversation. |
-| `src/core/content/chatgpt-visualizations.js` | Recognizes inline widgets, resolves the active frame or native chart, verifies painted regions, joins tall graphics and chooses one offline representation for each position. |
+| `src/core/content/chatgpt-conversation.js` | Recognizes conversation routes, tracks visible regions within replies, waits for pending widgets, revisits incomplete windows, samples final styles for completed graphics, and assembles messages and recovery notes in order. |
+| `src/core/content/chatgpt-appearance.js` | Copies the live message presentation, places uploaded pictures above their owning prompt, and preserves the appearance of graphic stills and their surrounding text in the offline conversation. |
+| `src/core/content/chatgpt-visualizations.js` | Recognizes inline widgets, resolves the active frame or native chart, checks for whole-graphic fades, verifies painted regions, joins tall graphics and chooses one offline representation for each position. |
 | `src/core/content/chatgpt-generated-images.js` | Recognizes terminal generated-image tiles and tracks live generated image loads independently of the reply text. |
 | `src/core/content/chatgpt-attachments.js` | Finds user-uploaded images and direct image-file attachments in their own message, embeds accessible image data, and replaces cropped previews with pictures that fit the reading area. |
 | `src/core/bg/archive-store.js` | IndexedDB storage for archive pages, binary data, failures, titles and ordering. |
@@ -266,7 +279,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `src/core/bg/sync-storage.js` | Splits settings over sync-storage quotas and reassembles them on reads. |
 | `src/core/bg/tabs-data.js` | Stores persistent and temporary per-tab settings across extension tab events. |
 | `src/core/bg/tabs-util.js` | Shared tab query, messaging and browser identity-flow helpers. |
-| `src/core/bg/tabs.js` | Dispatches browser tab lifecycle events and handles tab-related requests from content scripts. Captures a requested graphic rectangle in the sending Firefox tab. |
+| `src/core/bg/tabs.js` | Dispatches browser tab lifecycle events and handles tab-related requests from content scripts. Checks the addressed graphic frame and its visible nested renderers before capturing a rectangle in the sending tab. |
 
 ### UI source and pages
 
@@ -395,7 +408,8 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `test/fixtures/chatgpt-appearance.html` | Supplies styled conversations with distinguishable message layout and rich formatting for comparison with the saved archive. |
 | `test/fixtures/appearance-marker.woff` | Original one-glyph web font used to test that the downloaded conversation can display an embedded font while Firefox is offline. |
 | `test/fixtures/chatgpt-lazy-visuals.html` | Supplies a virtualized chat with 30 identifiable graphics that cancel pending mounts when scrolled away, plus a separate six-graphic case with retained frames, ordinary app blocks and a native chart. |
-| `test/firefox-chatgpt.py` | Runs the packaged extension against isolated HTTPS conversation fixtures and checks keyboard and toolbar saves, message order, recovery, and the ownership, placement and offline display of uploads, generated images and inline graphics. Checks the pixels and position of every graphic in the 30-item and retained-frame cases after reopening the file offline. |
+| `test/fixtures/chatgpt-graphic-colors.html` | Supplies charts with full-graphic fades and deliberately translucent colors, including nested renderers and a separately positioned frame. |
+| `test/firefox-chatgpt.py` | Runs the packaged extension against isolated HTTPS conversation fixtures and checks keyboard and toolbar saves, message order, recovery, and the ownership, placement and offline display of uploads, generated images and inline graphics. Checks graphic placement and color after reopening the file offline, including all 30 late-mounted charts and separate checks of the embedded PNG and its displayed opacity. |
 | `test/firefox-chatgpt-appearance.py` | Compares the chat's live appearance with the reopened offline archive and checks for unwanted interface elements. |
 | `test/domain-profile-menu.test.js` | Verifies that the selected profile shown in a context menu follows the active domain. |
 | `test/fetch-headers.test.js` | Checks parsing of response headers returned by the extension fetch transport. |

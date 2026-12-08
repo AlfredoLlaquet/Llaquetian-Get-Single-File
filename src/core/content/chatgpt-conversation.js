@@ -611,7 +611,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 				if (ordinal !== undefined) {
 					ordinals.add(ordinal);
 				}
-				const { marks, waiting: visualLoading, unavailable, nextOffset } = await visuals.read(entry, view, waitForMessages);
+				const { marks, projections, capturedStill, waiting: visualLoading, unavailable, nextOffset } = await visuals.read(entry, view, waitForMessages);
 				await checkpoint();
 				if (!node.isConnected) {
 					waiting ||= now() - start < READY_WAIT;
@@ -680,12 +680,15 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 				let busy = unfinishedMessage(node);
 				let record = records.get(key);
 				let state = scanned.get(node);
-				if (state?.key != key || state.marks.size != marks.size || Array.from(marks).some(([target, index]) => state.marks.get(target) != index)) {
+				// A CSS reveal can finish without a DOM mutation. Sample the final styles
+				// when a still is accepted or a native-only graphic finishes its wait.
+				const visualSettled = state?.visualLoading && !visualLoading && waitForMessages && entry.onScreen;
+				if (capturedStill || visualSettled || state?.key != key || state.marks.size != marks.size || Array.from(marks).some(([target, index]) => state.marks.get(target) != index)) {
 					state = { key, marks };
 					scanned.set(node, state); // A change during an asynchronous snapshot must invalidate this entry.
 					let copy;
 					try {
-						copy = await snapshot(entry, archive, blobs, signal, record, marks);
+						copy = await snapshot(entry, archive, blobs, signal, record, marks, projections);
 					} catch {
 						await checkpoint();
 						copy = plainSnapshot(entry, archive);
@@ -722,6 +725,9 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 							}
 						}
 					}
+				}
+				if (visualLoading || visualSettled) {
+					state.visualLoading = visualLoading;
 				}
 				if (record) {
 					record.position = entry.position;

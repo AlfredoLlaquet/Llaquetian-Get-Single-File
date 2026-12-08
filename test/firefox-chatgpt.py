@@ -8,7 +8,9 @@ The reverse timeline reveals its oldest 450 messages in nine asynchronous batche
 Use accessories disclosure mixed for busy controls, disclosure-only answers and a
 conversation with multiple missing or empty turns. Use attachments to check uploaded
 images, lazy-visuals-30 for 30 late-mounted graphics, and portal-visuals for the app's
-retained sandbox and hidden pending markers. Each reopens the archive offline. All chat text is synthetic.
+retained sandbox and hidden pending markers. Use graphic-colors to compare the live
+and archived colors of fading and deliberately translucent charts. Each reopens the archive offline.
+All chat text is synthetic.
 Use shortcut-window and shortcut-selection to press the fork's default Ctrl+Alt+E.
 """
 
@@ -49,8 +51,11 @@ class FixtureHandler(BaseHTTPRequestHandler):
         path = url.path
         if path == CHAT:
             fixture = self.server.fixture
-            if parse_qs(url.query).get("layout", [""])[0] in LAZY_VISUAL_CASES:
+            layout = parse_qs(url.query).get("layout", [""])[0]
+            if layout in LAZY_VISUAL_CASES:
                 fixture = FIXTURE.with_name("chatgpt-lazy-visuals.html")
+            elif layout == "graphic-colors":
+                fixture = FIXTURE.with_name("chatgpt-graphic-colors.html")
             mime, data = "text/html; charset=utf-8", fixture.read_bytes()
         elif path in self.server.resources:
             mime, data = self.server.resources[path]
@@ -542,6 +547,129 @@ def press_save_shortcut(driver):
          .send_keys("e").key_up(Keys.ALT).key_up(Keys.CONTROL).perform())
 
 
+def swatches(driver, element, embedded=False):
+    # The viewport screenshot includes ancestor composition. Drawing the embedded PNG
+    # directly measures its pixels before the archive applies styles a second time.
+    driver.execute_async_script("""
+        const [node, done] = arguments;
+        node.scrollIntoView({block:"center", behavior:"instant"});
+        requestAnimationFrame(() => requestAnimationFrame(() => done(true)));
+    """, element)
+    screenshot = None if embedded else "data:image/png;base64," + driver.get_screenshot_as_base64()
+    return driver.execute_async_script("""
+        const [node, screenshot, done] = arguments;
+        (async () => {
+            const source = screenshot ? new Image() : node;
+            if (screenshot) source.src = screenshot;
+            await source.decode();
+            const canvas = document.createElement("canvas");
+            canvas.width = source.naturalWidth; canvas.height = source.naturalHeight;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(source, 0, 0);
+            const box = node.getBoundingClientRect();
+            return [.125, .375, .625, .875].map(x => {
+                const sx = screenshot ? (box.left + x * box.width) * canvas.width / innerWidth : x * canvas.width;
+                const sy = screenshot ? (box.top + .5 * box.height) * canvas.height / innerHeight : .5 * canvas.height;
+                return [...ctx.getImageData(Math.floor(sx), Math.floor(sy), 1, 1).data].slice(0, 3);
+            });
+        })().then(done, err => done(String(err)));
+    """, element, screenshot)
+
+
+def run_graphic_colors(driver, extension_id, origin, downloads):
+    url = origin + CHAT + "?layout=graphic-colors"
+    driver.get(url)
+    wait = WebDriverWait(driver, 12)
+    expected = {}
+    settle_fades = """
+        const done = arguments[arguments.length - 1];
+        Promise.all(document.getAnimations().filter(a => Number.isFinite(a.effect.getComputedTiming().endTime))
+            .map(a => a.finished)).then(() => done(true));
+    """
+    for name in ("wrapper", "sandbox", "nested", "shared", "portal", "pastel"):
+        frame = driver.find_element(By.CSS_SELECTOR, f'iframe[title="Chart {name}"]')
+        anchor = driver.find_element(By.CSS_SELECTOR, f"#wrapper-{name} .widget")
+        driver.execute_script("arguments[0].scrollIntoView({block:'center'})", anchor)
+        wait.until(lambda d: d.execute_script("return arguments[0].src.startsWith('data:')", frame))
+        assert driver.execute_script("return arguments[0].contentDocument === null", frame), name
+        driver.switch_to.frame(frame)
+        if name == "nested":
+            inner = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, "iframe"))
+            assert driver.execute_script("return arguments[0].contentDocument === null", inner), name
+            driver.switch_to.frame(inner)
+        wait.until(lambda d: d.find_elements(By.ID, "swatches"))
+        driver.execute_async_script(settle_fades)
+        driver.switch_to.default_content()
+        driver.execute_async_script(settle_fades)
+        expected[name] = swatches(driver, frame)
+    assert expected["wrapper"] == expected["sandbox"] == expected["nested"] == expected["portal"]
+    assert expected["wrapper"][:3] == [
+        [28, 22, 47], [255, 213, 119], [151, 212, 214]], expected
+    assert expected["shared"][0] != expected["wrapper"][0] and expected["pastel"][0] == [250, 247, 238], expected
+    captions = {name: swatches(driver, driver.find_element(By.ID, f"legend-{name}"))[-1] for name in ("shared", "portal")}
+
+    # Reload at the bottom so the real save encounters fresh, viewport-activated renderers.
+    driver.get(url)
+    before = set(downloads.glob("*.html"))
+    click_toolbar(driver, extension_id)
+    archive = wait_for_file(driver, downloads, before, WebDriverWait(driver, 180), "graphic-colors")
+    differences = []
+    with driver.context("chrome"):
+        driver.execute_script("Services.io.offline = true")
+    try:
+        driver.get(archive.as_uri())
+        assert driver.execute_script("return navigator.onLine === false")
+        rows = driver.find_elements(By.CSS_SELECTOR, "article[data-message-author-role]")
+        assert [row.get_attribute("data-testid") for row in rows] == [
+            f"conversation-turn-{n}" for n in range(1, 2 * len(expected) + 2)]
+        assert not driver.find_elements(By.CSS_SELECTOR, "footer[data-capture-warnings], article iframe")
+        for turn, (name, reference) in enumerate(expected.items(), 1):
+            row = rows[turn * 2 - 1]
+            assert row.text.splitlines() == [f"Message {turn * 2}", f"Before {name}", f"After {name}"], row.text
+            image, = row.find_elements(By.CSS_SELECTOR, f'img[alt="Chart {name}"]')
+            assert image.get_attribute("src").startswith("data:image/"), name
+            raw, rendered = swatches(driver, image, embedded=True), swatches(driver, image)
+            # A permanently translucent outer wrapper can be applied in the archive
+            # or baked into the image. Its effect must be visible exactly once.
+            allowed_raw = [reference, expected["wrapper"]] if name == "shared" else [reference]
+            if raw not in allowed_raw or rendered != reference:
+                differences.append(f"{name}: live {reference}, embedded {raw}, displayed {rendered}")
+            preceding_bottom, bounds, following_top = driver.execute_script("""
+                const [row, image] = arguments, paragraphs = row.querySelectorAll("p");
+                return [paragraphs[1].getBoundingClientRect().bottom, image.getBoundingClientRect().toJSON(),
+                    paragraphs[2].getBoundingClientRect().top];
+            """, row, image)
+            if bounds["top"] < preceding_bottom - 1 or bounds["bottom"] > following_top + 1:
+                differences.append(f"{name}: graphic outside its paragraphs ({preceding_bottom}, {bounds}, {following_top})")
+        for name, legend in captions.items():
+            saved = swatches(driver, driver.find_element(By.ID, f"legend-{name}"))[-1]
+            if saved != legend:
+                differences.append(f"{name} caption: live {legend}, displayed {saved}")
+        assert not differences, "\n" + "\n".join(differences)
+        # Exercise the archive's ordinary document-flow fallback for older readers.
+        # Removing its @supports rule gives the same cascade as a browser without CSS anchors.
+        removed = driver.execute_script("""
+            for (const sheet of document.styleSheets) {
+                const i = [...sheet.cssRules].findIndex(rule => rule instanceof CSSSupportsRule &&
+                    rule.conditionText.includes("anchor(") && rule.cssText.includes("lg-projected-layer"));
+                if (i !== -1) { sheet.deleteRule(i); return true; }
+            }
+            return false;
+        """)
+        assert removed, "Missing conditional layout for a frame rendered outside its conversation wrapper"
+        image = driver.find_element(By.CSS_SELECTOR, 'img[alt="Chart portal"]')
+        assert swatches(driver, image) == expected["portal"], "An older reader would display a faded or hidden graphic"
+        assert driver.execute_script("""
+            const img = arguments[0], row = img.closest("article"), next = row.nextElementSibling;
+            return img.getBoundingClientRect().top >= row.querySelector("p:last-child").getBoundingClientRect().bottom - 1 &&
+                img.getBoundingClientRect().bottom <= next.getBoundingClientRect().top + 1;
+        """, image), "A projected graphic must remain in its own message in ordinary document flow"
+        print("PASS graphic-colors: six graphics, 24 live/embedded/offline swatches, two captions and fallback layout", flush=True)
+    finally:
+        with driver.context("chrome"):
+            driver.execute_script("Services.io.offline = false")
+
+
 def run_standard_save(driver, extension_id, origin, downloads, mode):
     before = set(downloads.glob("*.html"))
     selection = mode in ("selection", "shortcut-selection")
@@ -584,6 +712,9 @@ def run_standard_save(driver, extension_id, origin, downloads, mode):
 
 
 def run_case(driver, extension_id, origin, downloads, mode):
+    if mode == "graphic-colors":
+        run_graphic_colors(driver, extension_id, origin, downloads)
+        return
     if mode in STANDARD_SAVES:
         run_standard_save(driver, extension_id, origin, downloads, mode)
         return
@@ -664,7 +795,7 @@ def main():
     package = Path(sys.argv[1]).resolve(strict=True)
     modes = sys.argv[2:] or ["window", "shells", "hydrate", "reverse", "transcript", "long", "window-500", "reverse-500",
                             "gap", "empty", "busy", "incomplete", "completing", "anonymous", "tool", "accessories", "stream", "stream-late",
-                            "disclosure", "attachments", "visuals", "missing-visual", "lazy-visuals-30", "portal-visuals", "deleted-images", "mixed", "no-messages", "cancel", "navigate", "navigate-late", "branch", "ordinary", "selection", "frame",
+                            "disclosure", "attachments", "visuals", "missing-visual", "lazy-visuals-30", "portal-visuals", "graphic-colors", "deleted-images", "mixed", "no-messages", "cancel", "navigate", "navigate-late", "branch", "ordinary", "selection", "frame",
                             "shortcut-window", "shortcut-selection"]
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)

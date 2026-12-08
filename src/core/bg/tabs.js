@@ -56,11 +56,29 @@ async function onMessage(message, sender) {
 		await browser.tabs.update(message.tabId, { active: true });
 	}
 	if (message.method == "tabs.getConversationGraphic" && sender.frameId === 0 && sender.tab?.id !== undefined) {
+		if (message.frameId > 0 && await conversationGraphicRevealing(sender.tab.id, message.frameId)) {
+			return null;
+		}
 		return browser.tabs.captureTab(sender.tab.id, { format: "png", scale: 1, rect: message.rect });
 	}
 	if (message.method.endsWith(".getScreenshot")) {
 		return captureTab(sender.tab.id, message);
 	}
+}
+
+async function conversationGraphicRevealing(tabId, frameId) {
+	try {
+		const paint = await browser.tabs.sendMessage(tabId, { method: "content.getConversationGraphicPaint" }, { frameId });
+		if (paint?.revealing) {
+			return true;
+		}
+		for (const child of paint?.frames || []) {
+			if (child > 0 && await conversationGraphicRevealing(tabId, child)) {
+				return true;
+			}
+		}
+	} catch { /* A remounted or inaccessible renderer can still be checked through its pixels. */ }
+	return false;
 }
 
 async function onInit(tab, options) {

@@ -462,6 +462,9 @@ function copyNode(source, context, insideMath = false, insideCitation = false) {
 	if (context.visualMarks.has(source)) {
 		const index = context.visualMarks.get(source);
 		const marker = visualizationMarker(archive, index);
+		if (context.projections.has(source)) {
+			context.projectedMarkers.set(source, marker);
+		}
 		// Retain readable HTML, vector graphics and canvas snapshots as fallback content.
 		// Only native graphics whose content is already usable can stand in for the full still.
 		const native = nativeVisualization(source);
@@ -592,10 +595,54 @@ function wrapColumn(source, child, context) {
 	return { child, gap };
 }
 
-export async function snapshot(entry, archive, blobs, signal, previous, visualMarks) {
+// A retained frame can paint outside a translucent conversation wrapper. Keep that
+// wrapper's real opacity on its text and backgrounds. Place the opaque still as an
+// adjacent layer, with a responsive in-flow anchor at the original reading position.
+function positionProjectedStills(context) {
+	const { archive, state, turn } = context;
+	const lastLayer = new Map();
+	for (const [source, marker] of context.projectedMarkers) {
+		const surface = context.projections.get(source);
+		let boundary, copy = marker.parentElement;
+		for (let parent = source.parentElement; copy && parent && turn.contains(parent) && !parent.contains(surface); parent = parent.parentElement) {
+			if (getStyle(parent, context).opacity != "1") {
+				boundary = copy;
+			}
+			copy = copy.parentElement;
+		}
+		const { width, height } = source.getBoundingClientRect();
+		if (!boundary?.parentElement || width < 1 || height < 1) {
+			continue;
+		}
+		if (!state.projectedStillCount) {
+			state.projectedStillCount = 0;
+			state.sheet.append("@supports (top:anchor(top)) and (width:anchor-size(width)){" +
+				".lg-projected-place{display:block;max-width:100%;width:var(--lg-width);aspect-ratio:var(--lg-ratio);anchor-name:var(--lg-anchor)}" +
+				".lg-projected-layer{position:absolute;position-anchor:var(--lg-anchor);left:anchor(left);top:anchor(top);width:anchor-size(width);height:anchor-size(height)}" +
+				".lg-projected-layer>img{width:100%}}\n");
+		}
+		const name = "--lg-still-" + ++state.projectedStillCount;
+		const place = archive.createElement("span"), layer = archive.createElement("span");
+		place.className = "lg-projected-place";
+		place.style.cssText = "--lg-anchor:" + name + ";--lg-width:" + width + "px;--lg-ratio:" + width + "/" + height;
+		place.setAttribute("role", "img");
+		place.setAttribute("aria-label", surface?.title || source.getAttribute("aria-label") || "Visualization");
+		layer.className = "lg-projected-layer";
+		layer.style.setProperty("--lg-anchor", name);
+		layer.setAttribute("aria-hidden", "true");
+		marker.replaceWith(place);
+		layer.append(marker);
+		// Without CSS anchor positioning the still follows its wrapper, in reading order.
+		(lastLayer.get(boundary) || boundary).after(layer);
+		lastLayer.set(boundary, layer);
+	}
+}
+
+export async function snapshot(entry, archive, blobs, signal, previous, visualMarks, projections = new Map()) {
 	const state = ARCHIVES.get(archive);
 	const context = { archive, state, blobs, signal, turn: entry.node, win: state.doc.defaultView, styles: new WeakMap(), tableStyles: new WeakMap(),
-		images: [], omitted: new Set(), missingAttachments: 0, pendingAttachments: 0, removedImages: 0, statusLength: 0, visualMarks, visualParents: new Set() };
+		images: [], omitted: new Set(), missingAttachments: 0, pendingAttachments: 0, removedImages: 0, statusLength: 0, visualMarks, visualParents: new Set(),
+		projections, projectedMarkers: new Map() };
 	for (const node of visualMarks.keys()) {
 		for (let parent = node.parentElement; parent && parent != entry.node; parent = parent.parentElement) {
 			context.visualParents.add(parent);
@@ -626,6 +673,7 @@ export async function snapshot(entry, archive, blobs, signal, previous, visualMa
 		article.classList.add(ruleClass(state, "padding-top:" + gap + ";", ":not(:first-child)"));
 	}
 	article.append(child);
+	positionProjectedStills(context);
 	await Promise.all(context.images);
 	const mediaCount = article.querySelectorAll(MEDIA).length;
 	return { article, textLength, mediaCount, removedImages: context.removedImages, attachments: uploads, missingAttachments: context.missingAttachments, pendingAttachments: context.pendingAttachments };

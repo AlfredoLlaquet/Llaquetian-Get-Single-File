@@ -21,6 +21,8 @@ const FAILED = "[data-internal-render-app-block-state='failed'],[data-app-block-
 const VISUAL_LABEL = /visualiz|diagram|chart|gr[aá]fic|graphique/i;
 const LOADING_TEXT = /^(?:loading|rendering|preparing|cargando|generando|chargement|laden|caricamento|carregando)(?:[. …]*$|\s+(?:the |your |an? |el |la )?(?:visual|diagram|chart|gr[aá]fic|widget|preview|content))/i;
 const LOAD_WAIT = 15000;
+// A sandbox can paint a stable, low-opacity preview before its full-color frame arrives.
+const PALE_PAINT_WAIT = 7500;
 const RETAINED_WAIT = 45000; // ChatGPT's sandbox allows 30 seconds for startup before it can report a ready frame.
 const MARK = "data-capture-visualization";
 
@@ -233,20 +235,92 @@ function visibleSlice(source, view, win, anchor) {
 	}
 }
 
+// Wait for a reveal on the whole graphic, including a foreground veil. A small
+// moving accent or an endlessly animated chart must still produce a usable still.
+export function visualizationRevealing(surface) {
+	const doc = surface.ownerDocument, win = doc.defaultView;
+	const bounds = surface == doc.documentElement ? { left: 0, top: 0, right: win.innerWidth, bottom: win.innerHeight } : surface.getBoundingClientRect();
+	const area = (bounds.right - bounds.left) * (bounds.bottom - bounds.top);
+	return doc.getAnimations().some(animation => {
+		const effect = animation.effect, target = effect?.target;
+		if (!target?.contains || !animation.playbackRate || !animation.pending && animation.playState != "running" ||
+			!Number.isFinite(effect.getComputedTiming().endTime)) {
+			return false;
+		}
+		if (!target.contains(surface)) {
+			if (!area || !surface.contains(target) && !["absolute", "fixed", "sticky"].includes(win.getComputedStyle(target).position)) {
+				return false;
+			}
+			const box = target.getBoundingClientRect();
+			const visibleWidth = Math.min(bounds.right, box.right) - Math.max(bounds.left, box.left);
+			const visibleHeight = Math.min(bounds.bottom, box.bottom) - Math.max(bounds.top, box.top);
+			if (visibleWidth <= 0 || visibleHeight <= 0 || visibleWidth * visibleHeight < area * .7) {
+				return false;
+			}
+		}
+		const frames = effect.getKeyframes();
+		return ["opacity", "filter", "backdropFilter", "maskImage", "maskPosition", "visibility", "backgroundColor"].some(name => {
+			const values = frames.map(frame => frame[name]);
+			return values.some(value => value !== undefined) && (frames.length == 1 || new Set(values).size > 1);
+		});
+	});
+}
+
+function compositedOpacity(surface) {
+	const win = surface.ownerDocument.defaultView;
+	let value = 1;
+	for (let node = surface; node; node = node.parentElement) {
+		value *= Number(win.getComputedStyle(node).opacity);
+	}
+	return value;
+}
+
+function nextPaint(win) {
+	return new Promise(resolve => {
+		let frame;
+		function done() {
+			win.clearTimeout(timer);
+			win.cancelAnimationFrame(frame);
+			resolve();
+		}
+		// Two frame callbacks put a painted frame between hiding our UI and Firefox's
+		// screenshot request. A backgrounded tab may stop delivering animation frames.
+		const timer = win.setTimeout(done, 250);
+		frame = win.requestAnimationFrame(() => { frame = win.requestAnimationFrame(done); });
+	});
+}
+
 function sameRegion(a, b) {
 	return a && b && ["x", "y", "width", "height", "offset", "fullHeight", "clipped"].every(key => a[key] == b[key]);
 }
 
-async function readPixels(node, view, slot, captureRegion, signal, anchor) {
-	const doc = node.ownerDocument, win = doc.defaultView;
-	// These top-layer panels belong to the extension. Restore their exact inline display after each exposure.
+async function readPixels(binding, marker, turn, view, slot, captureRegion, signal, checkFrame) {
+	const { surface, anchor, frame } = binding;
+	const doc = surface.ownerDocument, win = doc.defaultView;
 	const panels = Array.from(doc.querySelectorAll("singlefile-mask,singlefile-logs-window,singlefile-conversation-progress"),
 		element => [element, element.style.getPropertyValue("display"), element.style.getPropertyPriority("display")]);
+	// A full-opacity screenshot inside these shared wrappers will be composited
+	// once by their saved CSS. Keep the opacity of the graphic itself in its pixels.
+	const shared = [];
+	for (let parent = marker.parentElement; parent && turn.contains(parent); parent = parent.parentElement) {
+		if (parent.contains(surface) && Number(win.getComputedStyle(parent).opacity) < 1) {
+			shared.push([parent, parent.hasAttribute("style"), parent.style.getPropertyValue("opacity"), parent.style.getPropertyPriority("opacity"),
+				parent.style.getPropertyValue("transition-property"), parent.style.getPropertyPriority("transition-property")]);
+		}
+	}
 	try {
 		for (const [element] of panels) {
 			element.style.setProperty("display", "none", "important");
 		}
-		const region = visibleSlice(node, view, win, anchor);
+		for (const [element] of shared) {
+			element.style.setProperty("transition-property", "none", "important");
+			element.style.setProperty("opacity", "1", "important");
+		}
+		if (panels.length || shared.length) {
+			await nextPaint(win);
+			signal?.throwIfAborted();
+		}
+		const region = visibleSlice(surface, view, win, anchor);
 		if (!region || region.width * region.fullHeight > 24 * 1024 * 1024) {
 			return;
 		}
@@ -261,12 +335,29 @@ async function readPixels(node, view, slot, captureRegion, signal, anchor) {
 			stop.throwIfAborted();
 			const abort = () => reject(stop.reason);
 			stop.addEventListener("abort", abort, { once: true });
-			captureRegion({ x, y, width, height }).then(resolve, reject).finally(() => stop.removeEventListener("abort", abort));
+			captureRegion({ x, y, width, height }, checkFrame ? frame : undefined).then(resolve, reject).finally(() => stop.removeEventListener("abort", abort));
 		});
-		if (node.isConnected && (!anchor || anchor.isConnected && aligned(node, anchor)) && sameRegion(region, visibleSlice(node, view, win, anchor))) {
+		if (data === null) {
+			return { revealing: true }; // The frame's own content script saw an active reveal.
+		}
+		if (surface.isConnected && (!anchor || anchor.isConnected && aligned(surface, anchor)) && sameRegion(region, visibleSlice(surface, view, win, anchor))) {
 			return { region, data };
 		}
 	} finally {
+		for (const [element, hadStyle, opacity, priority, transition, transitionPriority] of shared) {
+			// ChatGPT may update the live inline style while Firefox is capturing. Only
+			// remove declarations that still have our exact override value and priority.
+			if (element.style.getPropertyValue("opacity") == "1" && element.style.getPropertyPriority("opacity") == "important") {
+				element.style.setProperty("opacity", opacity, priority);
+				win.getComputedStyle(element).opacity; // Apply it before re-enabling the original transition.
+			}
+			if (element.style.getPropertyValue("transition-property") == "none" && element.style.getPropertyPriority("transition-property") == "important") {
+				element.style.setProperty("transition-property", transition, transitionPriority);
+			}
+			if (!hadStyle && element.getAttribute("style") == "") {
+				element.removeAttribute("style");
+			}
+		}
 		for (const [element, display, priority] of panels) {
 			element.style.setProperty("display", display, priority);
 		}
@@ -282,12 +373,49 @@ function sample(image, doc) {
 	const inset = Math.min(4, Math.floor(Math.min(image.width, image.height) / 8));
 	ctx.drawImage(image, inset, inset, image.width - 2 * inset, image.height - 2 * inset, 0, 0, canvas.width, canvas.height);
 	const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-	let ink = false, hash = 0;
+	let contrast = 0, light = 0, dark = 0, hash = 0;
 	for (let i = 0; i < data.length; i += 4) {
-		ink ||= Math.max(Math.abs(data[i] - data[0]), Math.abs(data[i + 1] - data[1]), Math.abs(data[i + 2] - data[2])) > 8;
+		contrast = Math.max(contrast, Math.abs(data[i] - data[0]), Math.abs(data[i + 1] - data[1]), Math.abs(data[i + 2] - data[2]));
+		if (Math.min(data[i], data[i + 1], data[i + 2]) >= 198) {
+			light++;
+		} else if (Math.max(data[i], data[i + 1], data[i + 2]) <= 57) {
+			dark++;
+		}
 		hash = (Math.imul(hash, 31) + (data[i] >> 2) * 4096 + (data[i + 1] >> 2) * 64 + (data[i + 2] >> 2)) | 0;
 	}
-	return { ink, hash };
+	const pale = Math.max(light, dark) >= data.length / 4 * .985;
+	// A pale original still has real (sometimes very subtle) variation. Its actual
+	// bytes are retained after a longer look. A uniformly blank frame keeps waiting.
+	return { ink: contrast > (pale ? 2 : 8), pale, hash, data };
+}
+
+// Opacity moving across the entire scene preserves shapes: the same affine
+// change in RGB explains most of the change at the very same sampled locations.
+// Ordinary chart motion changes individual features, so it can settle on a still.
+function changingOpacity(previous, current) {
+	if (!previous) {
+		return false;
+	}
+	let x = 0, y = 0, xx = 0, yy = 0, xy = 0;
+	for (let i = 0; i < current.length; i++) {
+		if (i % 4 == 3) {
+			continue;
+		}
+		const a = previous[i], b = current[i];
+		x += a;
+		y += b;
+		xx += a * a;
+		yy += b * b;
+		xy += a * b;
+	}
+	const count = current.length * .75, change = xx + yy - 2 * xy, variance = xx - x * x / count;
+	if (change <= count || variance <= count) {
+		return false;
+	}
+	const covariance = xy - x * y / count;
+	const slope = covariance / variance;
+	const residual = yy - y * y / count - covariance * slope;
+	return slope > 0 && Math.abs(slope - 1) > .008 && residual <= Math.max(count, change * .12);
 }
 
 function addSlice(slot, region, image, doc) {
@@ -389,9 +517,9 @@ export function conversationVisualizations(doc, captureRegion, now, signal) {
 	const messages = new Map(), win = doc.defaultView;
 	let detected = 0, captured = 0;
 	async function read(entry, view, collecting) {
-		const slots = messages.get(entry.key) || [];
+		const capturedBefore = captured, slots = messages.get(entry.key) || [];
 		const elements = targets(entry.node, slots), candidates = new Set(elements);
-		const marks = new Map(), used = new Set();
+		const marks = new Map(), projections = new Map(), used = new Set();
 		let waiting = false, unavailable = false, nextOffset;
 		const top = Math.max(0, view.top), bottom = Math.min(win.innerHeight, view.top + view.size);
 		function approach(delta) {
@@ -411,6 +539,9 @@ export function conversationVisualizations(doc, captureRegion, now, signal) {
 			slot.label = displayLabel(node) || slot.label || "Visualization";
 			if (slot.known) {
 				marks.set(node, slot.index);
+				if (slot.png && slot.projection) {
+					projections.set(node, slot.projection.deref() || null);
+				}
 			}
 			const box = positionOf(node);
 			if (slot.png || !collecting || box.bottom < top || box.top > bottom + view.size / 4) {
@@ -441,6 +572,24 @@ export function conversationVisualizations(doc, captureRegion, now, signal) {
 				unavailable ||= !!slot.known && !mayWait;
 				continue;
 			}
+			if (mayWait && (visualizationRevealing(surface) || anchor && visualizationRevealing(anchor))) {
+				slot.probe = undefined;
+				waiting = true;
+				continue;
+			}
+			// Before the transition starts, a mounted app can sit at low opacity with no
+			// active animation. Observe that live style before removing copied alpha to
+			// collect its pixels. A permanently translucent chart retains its real opacity.
+			const alpha = compositedOpacity(surface);
+			if (alpha > 0 && alpha < .98) {
+				slot.dimSince ??= now();
+				if (mayWait && now() - slot.dimSince < PALE_PAINT_WAIT) {
+					waiting = true;
+					continue;
+				}
+			} else {
+				slot.dimSince = undefined;
+			}
 			if (!frame && !node.matches("canvas") && !node.querySelector("canvas")) {
 				slot.nativeText = textOf(node);
 			}
@@ -457,12 +606,18 @@ export function conversationVisualizations(doc, captureRegion, now, signal) {
 				frame?.hasAttribute("partition") && !!frame.closest("[role='group'][aria-busy='false']");
 			// An ordinary opaque frame exposes no document-ready signal for its painted
 			// chart. Give it a paint interval after it actually appeared, not after its anchor.
-			if (now() - slot.readySince < (frame && !confirmed ? 1400 : 450)) {
+			if (mayWait && now() - slot.readySince < (frame && !confirmed ? 1400 : 450)) {
 				waiting ||= mayWait;
 				continue;
 			}
 			try {
-				const result = await readPixels(surface, view, slot, captureRegion, signal, anchor);
+				const result = await readPixels(binding, node, entry.node, view, slot, captureRegion, signal, mayWait);
+				if (result?.revealing) {
+					slot.probe = undefined;
+					waiting ||= mayWait;
+					unavailable ||= !mayWait;
+					continue;
+				}
 				if (result?.covered) {
 					approach(box.top - top + slot.rows.indexOf(0) - (bottom - top) * .35);
 					continue;
@@ -479,19 +634,36 @@ export function conversationVisualizations(doc, captureRegion, now, signal) {
 				const image = new win.Image();
 				image.src = data;
 				await image.decode();
-				const { ink, hash } = sample(image, doc);
+				const paint = sample(image, doc);
+				const { ink, hash } = paint;
 				const sameBand = sameRegion(slot.probe?.region, region);
 				if (!sameBand) {
 					slot.probe = { region, since: now() };
 				}
-				const stable = sameBand && slot.probe.hash == hash && now() - slot.probe.at >= 350;
+				const observed = now();
+				const stable = sameBand && slot.probe.hash == hash && observed - slot.probe.at >= 350;
+				if (slot.probe.hash != hash && changingOpacity(slot.probe.pixels, paint.data)) {
+					slot.probe.fadeAt = observed;
+				}
+				slot.probe.pixels = paint.data;
+				if (ink && paint.pale) {
+					slot.probe.paleAt ??= observed;
+				} else {
+					slot.probe.paleAt = undefined;
+				}
+				const watchingPale = mayWait && slot.probe.paleAt !== undefined && !slot.hasInk && observed - slot.probe.paleAt < PALE_PAINT_WAIT;
+				const fading = slot.probe.fadeAt !== undefined && observed - slot.probe.fadeAt < 750;
 				// A ready sandbox can still show a flat blank while its chart paints. A blank
 				// band is usable after some of a tall graphic has demonstrably rendered.
 				const painted = ink || slot.hasInk;
 				if (painted) {
-					if (stable || now() - slot.probe.since >= 2000) {
+					if (!mayWait || !watchingPale && !fading && (stable || observed - slot.probe.since >= 2000)) {
 						addSlice(slot, region, image, doc);
 						if (slot.png) {
+							if (!node.contains(surface)) {
+								slot.projection = new WeakRef(surface);
+								projections.set(node, surface);
+							}
 							captured++;
 						}
 						slot.started = now();
@@ -506,7 +678,7 @@ export function conversationVisualizations(doc, captureRegion, now, signal) {
 					slot.probe.hash = hash;
 					slot.probe.at = now();
 				}
-				waiting ||= mayWait || painted && now() - slot.probe.since < 2200;
+				waiting ||= mayWait;
 				unavailable ||= !mayWait && !painted;
 			} catch {
 				signal?.throwIfAborted();
@@ -514,7 +686,7 @@ export function conversationVisualizations(doc, captureRegion, now, signal) {
 				unavailable ||= !mayWait;
 			}
 		}
-		return { marks, waiting, unavailable, nextOffset };
+		return { marks, projections, capturedStill: captured != capturedBefore, waiting, unavailable, nextOffset };
 	}
 
 	function finish(record) {

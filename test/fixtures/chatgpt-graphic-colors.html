@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Conversation with colored graphics</title>
+<style>
+	body { margin: 0; background: white; color: #1c162f }
+	#viewport { height: 380px; overflow: auto; overflow-anchor: none }
+	section { min-height: 395px; padding: 0 20px }
+	p { margin: 0; line-height: 24px }
+	.widget, iframe { width: 320px; height: 88px }
+	iframe { display: block; border: 0 }
+	.shared { opacity: .5 }
+	.shared p:last-child { width: 320px; background: #38266a; color: white }
+	#overlays { position: fixed; inset: 0 0 auto; height: 380px; overflow: hidden; pointer-events: none }
+	#overlays [role=group] { position: absolute; pointer-events: auto }
+	.revealing { animation: reveal 6s linear both }
+	@keyframes reveal { 0%, 84% { opacity: .125 } 100% { opacity: 1 } }
+</style>
+<main><div id="viewport" data-scroll-root></div></main>
+<div id="overlays"></div>
+<script>
+	const viewport = document.querySelector("#viewport");
+	const cards = ["wrapper", "sandbox", "nested", "shared", "portal", "pastel"];
+	function renderer(name) {
+		const pastel = name === "pastel";
+		const colors = pastel ? ["#faf7ee", "#eee8d7", "#d8e7e1"] : ["#1c162f", "#ffd577", "#97d4d6"];
+		const internal = name === "sandbox" || name === "nested";
+		// The nested renderer holds a midtone preview beyond the pale-image wait.
+		// Its own document is the only one that can see the active entry animation.
+		const duration = name === "nested" ? "10s" : "4s", startingOpacity = name === "nested" ? .5 : .125;
+		return `<!doctype html><meta charset="utf-8"><style>
+			html { background: white } body { margin: 0 }
+			${internal ? "svg { animation: reveal " + duration + " linear both } @keyframes reveal { 0%,86% {opacity:" + startingOpacity + "} 100% {opacity:1} }" +
+				".cursor { animation:sweep .67s linear infinite alternate } @keyframes sweep { to { transform:translateX(250px) } }" : ""}
+			</style><svg id="swatches" xmlns="http://www.w3.org/2000/svg" width="320" height="88">
+			<rect width="320" height="88" fill="${colors[0]}"/>
+			<rect x="80" width="80" height="88" fill="${colors[1]}"/>
+			<rect x="160" width="80" height="88" fill="${colors[2]}"/>
+			<rect x="240" width="80" height="88" fill="${pastel ? "#36493f" : "white"}" fill-opacity=".16"/>
+			${internal ? '<rect class="cursor" y="73" width="24" height="10" fill="white"/>' : ""}
+			</svg>`;
+	}
+	for (let turn = 1; turn <= cards.length * 2 + 1; turn++) {
+		const role = turn % 2 ? "user" : "assistant";
+		const row = document.createElement("section");
+		row.dataset.testid = "conversation-turn-" + turn;
+		row.dataset.turnId = "turn-" + turn;
+		row.dataset.turn = role;
+		row.innerHTML = '<div data-message-author-role="' + role + '" data-message-id="message-' + turn +
+			'"><div class="markdown"><p>Message ' + turn + '</p></div></div>';
+		viewport.append(row);
+		if (role === "assistant") {
+			const name = cards[turn / 2 - 1], wrapper = document.createElement("div");
+			wrapper.id = "wrapper-" + name;
+			if (name === "shared" || name === "portal") wrapper.className = "shared";
+			wrapper.innerHTML = '<p>Before ' + name + '</p><div class="widget" data-internal-render-app-block-state="ready">' +
+				'<iframe title="Chart ' + name + '" partition sandbox="allow-scripts"></iframe></div>' +
+				'<p id="legend-' + name + '">After ' + name + '</p>';
+			row.querySelector(".markdown").append(wrapper);
+			const widget = wrapper.querySelector(".widget"), frame = wrapper.querySelector("iframe");
+			if (name === "portal") {
+				// The text and its empty anchor inherit the logical wrapper's opacity.
+				// The renderer lives elsewhere and paints fully opaque at the same location.
+				widget.removeAttribute("data-internal-render-app-block-state");
+				widget.dataset.visualizationFrameAnchor = "portal";
+				widget.dataset.overlayOwner = "graphics";
+				const group = document.createElement("div");
+				group.setAttribute("role", "group");
+				group.setAttribute("aria-busy", "false");
+				group.dataset.overlayOwner = "graphics";
+				group.append(frame);
+				document.querySelector("#overlays").append(group);
+				function align() {
+					const box = widget.getBoundingClientRect();
+					group.style.left = box.left + "px";
+					group.style.top = box.top + "px";
+				}
+				viewport.addEventListener("scroll", align);
+				align();
+			}
+			const observer = new IntersectionObserver(([entry]) => {
+				if (entry.intersectionRatio < .6) return;
+				observer.disconnect();
+				let page = renderer(name);
+				if (name === "nested") {
+					const inner = "data:text/html;charset=utf-8," + encodeURIComponent(page);
+					page = '<!doctype html><style>* {margin:0} iframe {display:block;width:100vw;height:100vh;border:0}</style>' +
+						'<iframe title="Standalone renderer" sandbox="allow-scripts" src="' + inner + '"></iframe>';
+				}
+				frame.src = "data:text/html;charset=utf-8," + encodeURIComponent(page);
+				if (name === "wrapper") wrapper.classList.add("revealing");
+			}, {root: viewport, threshold: .6});
+			observer.observe(widget);
+		}
+	}
+	viewport.scrollTop = viewport.scrollHeight;
+</script>
+</html>
