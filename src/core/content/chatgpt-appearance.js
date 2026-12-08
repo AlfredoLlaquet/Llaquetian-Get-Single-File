@@ -595,46 +595,40 @@ function wrapColumn(source, child, context) {
 	return { child, gap };
 }
 
-// A retained frame can paint outside a translucent conversation wrapper. Keep that
-// wrapper's real opacity on its text and backgrounds. Place the opaque still as an
-// adjacent layer, with a responsive in-flow anchor at the original reading position.
+// A retained frame may paint outside a translucent wrapper around its anchor.
+// Split the cloned wrapper around the still so the real image occupies the gap
+// between the original paragraphs, even in readers without CSS anchors.
 function positionProjectedStills(context) {
-	const { archive, state, turn } = context;
-	const lastLayer = new Map();
 	for (const [source, marker] of context.projectedMarkers) {
 		const surface = context.projections.get(source);
 		let boundary, copy = marker.parentElement;
-		for (let parent = source.parentElement; copy && parent && turn.contains(parent) && !parent.contains(surface); parent = parent.parentElement) {
+		for (let parent = source.parentElement; copy && parent && context.turn.contains(parent) && !parent.contains(surface); parent = parent.parentElement) {
 			if (getStyle(parent, context).opacity != "1") {
 				boundary = copy;
 			}
 			copy = copy.parentElement;
 		}
-		const { width, height } = source.getBoundingClientRect();
-		if (!boundary?.parentElement || width < 1 || height < 1) {
+		if (!boundary?.parentElement) {
 			continue;
 		}
-		if (!state.projectedStillCount) {
-			state.projectedStillCount = 0;
-			state.sheet.append("@supports (top:anchor(top)) and (width:anchor-size(width)){" +
-				".lg-projected-place{display:block;max-width:100%;width:var(--lg-width);aspect-ratio:var(--lg-ratio);anchor-name:var(--lg-anchor)}" +
-				".lg-projected-layer{position:absolute;position-anchor:var(--lg-anchor);left:anchor(left);top:anchor(top);width:anchor-size(width);height:anchor-size(height)}" +
-				".lg-projected-layer>img{width:100%}}\n");
+		const outside = boundary.parentElement;
+		while (marker.parentElement != outside) {
+			const wrapper = marker.parentElement;
+			const after = wrapper.cloneNode(false);
+			while (marker.nextSibling) {
+				after.append(marker.nextSibling);
+			}
+			wrapper.after(marker);
+			if (after.hasChildNodes()) {
+				if (wrapper.hasChildNodes()) {
+					after.removeAttribute("id");
+				}
+				marker.after(after);
+			}
+			if (!wrapper.hasChildNodes()) {
+				wrapper.remove();
+			}
 		}
-		const name = "--lg-still-" + ++state.projectedStillCount;
-		const place = archive.createElement("span"), layer = archive.createElement("span");
-		place.className = "lg-projected-place";
-		place.style.cssText = "--lg-anchor:" + name + ";--lg-width:" + width + "px;--lg-ratio:" + width + "/" + height;
-		place.setAttribute("role", "img");
-		place.setAttribute("aria-label", surface?.title || source.getAttribute("aria-label") || "Visualization");
-		layer.className = "lg-projected-layer";
-		layer.style.setProperty("--lg-anchor", name);
-		layer.setAttribute("aria-hidden", "true");
-		marker.replaceWith(place);
-		layer.append(marker);
-		// Without CSS anchor positioning the still follows its wrapper, in reading order.
-		(lastLayer.get(boundary) || boundary).after(layer);
-		lastLayer.set(boundary, layer);
 	}
 }
 

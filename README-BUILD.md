@@ -19,7 +19,7 @@ The script installs the dependencies pinned in `package-lock.json`, rebuilds `li
 | File | Contents |
 | --- | --- |
 | `singlefile-extension-firefox.zip` | Unsigned Firefox test package. Select this ZIP directly in **Load Temporary Add-on**. |
-| `singlefile-extension-source.zip` | Corresponding extension sources, the pinned `single-file-core` source, build scripts, dependency lock, tests, and license notices. |
+| `singlefile-extension-source.zip` | Corresponding extension sources, the pinned `single-file-core` and `modern-screenshot` packages, build scripts, dependency lock, tests, and license notices. |
 
 After editing `src/`, run the build again. If Firefox loaded the checkout's `manifest.json`, click **Reload** on the fork in `about:debugging`. If it loaded a ZIP, use **Load Temporary Add-on** and select the newly built Firefox ZIP. Refresh any open test conversation to pick up the new content scripts. [Update in Firefox](README.md#update-in-firefox).
 

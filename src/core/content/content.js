@@ -459,6 +459,14 @@ async function prepareChatGPTConversation(options) {
 		ui.onCollectConversation(0, options);
 		const { content, url, turnCount, warnings, visualizationCounts } = await collectChatGPTConversation({
 			doc: document, signal,
+			async captureSurface(node, waitForOpacity) {
+				if (node.localName == "iframe") {
+					return sendMessage({ method: "tabs.readConversationRenderer", waitForOpacity, frameId: browser.runtime.getFrameId?.(node) });
+				}
+				const { renderGraphic } = await import(browser.runtime.getURL("lib/single-file-chatgpt-renderer.js"));
+				const box = node.getBoundingClientRect();
+				return renderGraphic(node, Math.round(box.width), Math.round(box.height), waitForOpacity);
+			},
 			captureRegion: (rect, frame) => sendMessage({ method: "tabs.getConversationGraphic", rect,
 				frameId: frame && browser.runtime.getFrameId?.(frame) }),
 			onProgress(count) {

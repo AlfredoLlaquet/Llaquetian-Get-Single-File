@@ -55,6 +55,21 @@ async function onMessage(message, sender) {
 	if (message.method.endsWith(".activate")) {
 		await browser.tabs.update(message.tabId, { active: true });
 	}
+	if (message.method == "tabs.readConversationRenderer" && sender.frameId === 0 && sender.tab?.id !== undefined) {
+		let frameId = message.frameId;
+		const visited = new Set();
+		while (Number.isInteger(frameId) && frameId > 0 && !visited.has(frameId)) {
+			visited.add(frameId);
+			try {
+				const result = await browser.tabs.sendMessage(sender.tab.id, { method: "content.readConversationRenderer", waitForOpacity: message.waitForOpacity }, { frameId });
+				if (!result?.child) {
+					return result;
+				}
+				frameId = result.child;
+			} catch { break; } // A navigated or inaccessible frame can still have usable screen pixels.
+		}
+		return;
+	}
 	if (message.method == "tabs.getConversationGraphic" && sender.frameId === 0 && sender.tab?.id !== undefined) {
 		if (message.frameId > 0 && await conversationGraphicRevealing(sender.tab.id, message.frameId)) {
 			return null;

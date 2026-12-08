@@ -21,7 +21,7 @@ source_zip=singlefile-extension-source.zip
 firefox_zip=singlefile-extension-firefox.zip
 rm -f "$source_zip" "$firefox_zip"
 zip -qr "$source_zip" "${documentation[@]}" manifest.json package.json package-lock.json \
-    _locales src test rollup*.js eslint.config.mjs build-extension.sh build.sh node_modules/single-file-core \
+    _locales src test rollup*.js eslint.config.mjs build-extension.sh build.sh node_modules/single-file-core node_modules/modern-screenshot \
     -x '*/__pycache__/*' '*.py[co]'
 
 package_files=(manifest.json lib _locales src "${documentation[@]}")

@@ -1,0 +1,71 @@
+<!doctype html><meta charset="utf-8"><title>Graphics behind a preview</title>
+<style>
+body { margin:0; background:white } #viewport { height:360px; overflow:auto; overflow-anchor:none }
+section { min-height:365px; padding:0 20px } p { margin:0; line-height:24px }
+.widget, iframe { width:320px; height:88px; border:0; display:block }
+.widget { position:relative; background:linear-gradient(90deg,#cdd2d8,#e8edf1) }
+[data-case="veil"] iframe { opacity:.125 }
+[data-case="native"]::after, [data-case="covered"]::after { content:""; position:absolute; inset:0; background:white; pointer-events:none }
+</style>
+<main><div id="viewport"></div></main>
+<script>
+const many = new URLSearchParams(location.search).get("layout") === "renderer-many";
+const cases = ["veil", "covered", "delayed", "native", "latched"];
+if (!many) cases.push("never");
+const count = many ? 30 : cases.length;
+const viewport = document.querySelector("#viewport");
+function url(html) { return "data:text/html;charset=utf-8," + encodeURIComponent(html); }
+for (let n = 0; n <= 2 * count; n++) {
+    const role = n % 2 ? "assistant" : "user";
+    const section = document.createElement("section");
+    section.dataset.testid = "conversation-turn-" + (n+1);
+    section.dataset.turn = role;
+    section.dataset.turnId = "turn-" + n;
+    section.innerHTML = '<div class="markdown" data-message-author-role="' + role + '" data-message-id="m' + n + '"><p>Message ' + (n+1) + '</p></div>';
+    viewport.append(section);
+    if (role === "user") continue;
+    const index = (n-1)/2, kind = cases[index % cases.length], body = section.firstChild;
+    const name = many ? kind + "-" + (index+1) : kind;
+    const firstColor = "rgb(" + (28 + (many ? index*3 : 0)) + ",22,47)";
+    const widget = document.createElement("div"), frame = document.createElement("iframe");
+    widget.className = "widget";
+    widget.id = name;
+    widget.dataset.case = kind;
+    widget.dataset.internalRenderAppBlockState = "ready";
+    frame.title = "Chart " + name;
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.setAttribute("partition", "");
+    widget.append(frame);
+    body.insertAdjacentHTML("beforeend", "<p>Before " + name + "</p>");
+    body.append(widget);
+    body.insertAdjacentHTML("beforeend", "<p>After " + name + "</p>");
+    if (kind === "native") {
+        const canvas = document.createElement("canvas");
+        canvas.width = 320; canvas.height = 88;
+        frame.replaceWith(canvas);
+        const ctx = canvas.getContext("2d");
+        [firstColor,"#ffd577","#97d4d6","#75364a"].forEach((color, i) => {ctx.fillStyle=color;ctx.fillRect(80*i,0,80,88)});
+        continue;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+        if (entry.intersectionRatio < .8) return;
+        observer.disconnect();
+        const graphics = '<div style="position:absolute;inset:0 75% 0 0;background:' + firstColor + '">A</div>' +
+            '<svg width="80" height="88" style="position:absolute;left:80px"><defs><linearGradient id="g"><stop stop-color="#ffd577"/></linearGradient></defs><rect width="80" height="88" fill="url(#g)"/></svg>' +
+            '<canvas width="80" height="88" style="position:absolute;left:160px"></canvas>' +
+            '<div style="position:absolute;inset:0 0 0 75%;background:#75364a"></div>';
+        const page = '<!doctype html><style>html,body{margin:0}' +
+            (kind === "latched" ? 'html{background:white} body{position:relative;height:100vh;opacity:.125}' : '') + '</style><body><script>' +
+            (kind === "latched" ? 'setTimeout(()=>document.body.style.opacity="1",32000);' : '') +
+            (kind === "never" ? '' : 'setTimeout(() => { document.body.insertAdjacentHTML("beforeend",' + JSON.stringify(graphics) + '); const ctx=document.querySelector("canvas").getContext("2d");ctx.fillStyle="#97d4d6";ctx.fillRect(0,0,80,88) },' + (kind === "delayed" ? 11500 : 0) + ')') + '<\/script>';
+        const inner = document.createElement("iframe");
+        inner.id = "root";
+        inner.dataset.previewReady = "true";
+        inner.setAttribute("sandbox", "allow-scripts");
+        inner.src = url(page);
+        frame.src = url('<!doctype html><style>*{margin:0}iframe{display:block;border:0;width:100vw;height:100vh}</style>' + inner.outerHTML);
+    }, {root:viewport,threshold:.8});
+    observer.observe(widget);
+}
+viewport.scrollTop = viewport.scrollHeight;
+</script>

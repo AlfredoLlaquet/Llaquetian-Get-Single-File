@@ -26,7 +26,13 @@
 import "./../../lib/single-file/fetch/content/content-fetch.js";
 import { visualizationRevealing } from "./chatgpt-visualizations.js";
 
+let renderer, reading;
 browser.runtime.onMessage.addListener(message => {
+	if (message.method == "content.readConversationRenderer") {
+		renderer ??= import(browser.runtime.getURL("lib/single-file-chatgpt-renderer.js"));
+		reading ??= renderer.then(module => module.readRenderer(message.waitForOpacity)).finally(() => { reading = undefined; });
+		return reading;
+	}
 	if (message.method == "content.getConversationGraphicPaint") {
 		// Standalone visualizations may draw in another sandbox inside this one.
 		// Each frame reports only its reveal state and any visible graphic-sized frame.

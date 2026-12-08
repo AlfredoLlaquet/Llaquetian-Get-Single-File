@@ -20,7 +20,7 @@ You’ll find **Llaquetian Get Single File** in Firefox’s **Extensions** menu.
 
 If you previously assigned your own shortcut to **Save the selected tabs or their selected contents**, Firefox keeps that choice when you update.
 
-[firefox-download]: https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Firefox-1.44.1.3.zip
+[firefox-download]: https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Firefox-1.44.1.4.zip
 
 ## Save a conversation
 
@@ -41,7 +41,7 @@ The saved file shows the pictures you attached directly above your message, in t
 
 The archive follows the reply branch you have open. A different regenerated reply can be saved by selecting that branch and saving again. The conversation sidebar and unsent drafts are excluded. Opening a linked file or an interactive tool may still require the original website.
 
-When ChatGPT loads graphics as you scroll, the extension holds the reply in view and gives the drawing time to reach its displayed colors. A long reply can contain several graphics. The panel counts how many of the visualizations it found have been saved, and the count stays on screen when the download finishes. **Capture notes** identifies graphics the extension saw but could only partly save. If ChatGPT shows that a generated image was deleted, its label stays in the conversation along with the other pictures and surrounding text.
+When a reply contains a graphic, the extension holds it in view and reads the artwork from the frame that draws it. This keeps a faded preview cover out of the saved picture. The picture sits between the same paragraphs in the offline file. The panel counts the graphics saved. If a drawing stays empty after a second visit, its place in the text is labeled and **Capture notes** records the omission. Deleted generated images keep their labels alongside the other pictures and text.
 
 ## About the Author
 
@@ -91,7 +91,9 @@ The collector reads the rendered conversation in the open tab. It needs no separ
 
 The collector groups uploaded images with the user message that owns them. Each available picture appears once, before the message text. An image-only message keeps its own place in the exchange. Images within replies stay at their original positions. Firefox supplies the selected image source, which can be a preview. Temporary blob images are copied while their URLs are valid when the browser permits it. The collector also attempts to preserve readable canvases and rendered math. SingleFile embeds ordinary accessible resources according to the active profile. Media that never renders, expired or inaccessible downloads, playable applications, and hidden reply branches cannot be reconstructed from their preview alone. Links to external pages keep their destinations.
 
-The page can display a reply before it inserts any markup for a graphic. The collector gives newly exposed reply content time to draw, recognizes reserved space and hidden widget-loading markers, and revisits earlier replies when it discovers graphics farther down. It waits for sandboxed frames to become visible and checks the painted pixels. If ChatGPT draws the widget in a separate frame, Firefox checks its position against the space in the reply before taking the picture. For a native chart with a zero-size wrapper, it measures the chart inside. Overlapping slices reconstruct taller figures. A readable HTML card or vector chart can also survive in its native format. Firefox checks for a fade across the graphic in the chat and inside the visible frames that draw it. When a renderer holds a faint but recognizable preview with no animation signal, Firefox samples it for up to another 7.5 seconds before accepting it. The archive keeps the sampled colors, including pale backgrounds and muted details.
+ChatGPT can display a reply before it inserts a graphic. The collector watches newly exposed content for reserved space and loading markers and revisits earlier replies when a graphic appears farther down. When a reply already has a graphic, the collector measures the reply and its reserved content so that empty space beneath the message does not consume another loading interval. Some visualizations use a frame mounted elsewhere on the page. The collector matches it to its position in the reply. Firefox follows nested drawing frames and copies their rendered HTML, SVG, images and canvas pixels into a PNG. A native drawing can also supply its own pixels. A readable frame that is still empty stays pending even when the background behind it has color. If the drawing cannot be read directly, the collector can capture visible bands from the tab and join them for a tall figure.
+
+Firefox checks for a fade across the drawing before accepting a still. It keeps a faint rendering and revisits it. When the renderer applies opacity to the whole drawing, the collector allows up to 45 seconds from the first observation for that presentation state to clear, including on the final chart. Intentional transparency and pastel colors remain part of the artwork. The offline image occupies its own position in the text and resizes with the document.
 
 The panel shows how many detected visualizations have been saved. ChatGPT does not supply a reliable total for the entire conversation. A widget that the page never inserts or signals before the waiting period ends can still escape detection. A detected graphic that stays unavailable gets another visit and a note in the archive if it still cannot be saved.
 
@@ -103,7 +105,7 @@ The default destination is a local download. Existing SingleFile profiles can se
 
 ### Build, verification, and maintenance
 
-Fork version **1.44.1.3** incorporates [SingleFile 1.44.1](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.44.1) at revision `cd40101`, with **single-file-core 1.22.0**. Upstream removed the Firefox `contextualIdentities` permission, which could re-enable Container Tabs at startup. Auto-save lists open containers by their Firefox identifiers and retains previously checked containers. SingleFile’s tab menu can also save several pages in a self-extracting archive or add pages to an archive in progress. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The npm version is `1.44.1-llaquetian.3`. Firefox loads the checked-in runtime from `lib/`.
+Fork version **1.44.1.4** incorporates [SingleFile 1.44.1](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.44.1) at revision `cd40101`, with **single-file-core 1.22.0**. Upstream removed the Firefox `contextualIdentities` permission, which could re-enable Container Tabs at startup. Auto-save lists open containers by their Firefox identifiers and retains previously checked containers. SingleFile’s tab menu can also save several pages in a self-extracting archive or add pages to an archive in progress. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The npm version is `1.44.1-llaquetian.4`. Firefox loads the checked-in runtime from `lib/`.
 
 This distribution is unsigned. A persistent installation in standard Firefox requires a Mozilla-signed build of this fork. [Mozilla's installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/).
 
@@ -113,7 +115,7 @@ The GitHub project ZIP includes the built extension inside a top-level folder. A
 
 #### Building from source
 
-The corresponding source ZIP includes the capture engine, build scripts, dependency lockfile, tests, and license notices. [Download the corresponding source](https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Source-1.44.1.3.zip).
+The corresponding source ZIP includes the capture engine, build scripts, dependency lockfile, tests, and license notices. [Download the corresponding source](https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Source-1.44.1.4.zip).
 
 For a development build, use Node.js 26 with npm, Bash, and the `zip` command. Run the following in the repository root.
 
@@ -133,6 +135,10 @@ The end-to-end tests drive Firefox's actual toolbar and open the downloaded HTML
 python3 test/firefox-chatgpt.py singlefile-extension-firefox.zip
 python3 test/firefox-chatgpt-appearance.py singlefile-extension-firefox.zip
 ```
+
+#### Version 1.44.1.4
+
+In a Firefox 160 test using the artwork from Crumb 3910, a persistent white cover made 1.44.1.3 save a faded picture. In 1.44.1.4, all 780 × 512 pixels matched the supplied original in both the embedded PNG and the reopened offline file. A separate copy with deliberate transparency retained its original pale appearance. The automated tests also compare HTML, SVG and canvas colors, check that each picture stays between its own paragraphs, and check how the archive identifies a frame that never draws.
 
 #### Version 1.44.1.3
 

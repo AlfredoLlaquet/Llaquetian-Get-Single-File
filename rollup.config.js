@@ -108,6 +108,14 @@ export default [{
 		plugins: [terser()]
 	}]
 }, {
+	input: ["src/core/content/chatgpt-renderer.js"],
+	output: [{
+		file: "lib/single-file-chatgpt-renderer.js",
+		format: "es",
+		plugins: [terser()]
+	}],
+	plugins: [resolve()]
+}, {
 	input: ["src/core/content/content-frames.js"],
 	output: [{
 		file: "lib/single-file-extension-frames.js",

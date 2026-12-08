@@ -9,7 +9,8 @@ Use accessories disclosure mixed for busy controls, disclosure-only answers and 
 conversation with multiple missing or empty turns. Use attachments to check uploaded
 images, lazy-visuals-30 for 30 late-mounted graphics, and portal-visuals for the app's
 retained sandbox and hidden pending markers. Use graphic-colors to compare the live
-and archived colors of fading and deliberately translucent charts. Each reopens the archive offline.
+and archived colors of fading and deliberately translucent charts. Use renderer-content
+for permanently covered and empty charts or renderer-many for 30 mixed covered and late charts. Each reopens the archive offline.
 All chat text is synthetic.
 Use shortcut-window and shortcut-selection to press the fork's default Ctrl+Alt+E.
 """
@@ -54,6 +55,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
             layout = parse_qs(url.query).get("layout", [""])[0]
             if layout in LAZY_VISUAL_CASES:
                 fixture = FIXTURE.with_name("chatgpt-lazy-visuals.html")
+            elif layout in ("renderer-content", "renderer-many"):
+                fixture = FIXTURE.with_name("chatgpt-renderer-content.html")
             elif layout == "graphic-colors":
                 fixture = FIXTURE.with_name("chatgpt-graphic-colors.html")
             mime, data = "text/html; charset=utf-8", fixture.read_bytes()
@@ -646,25 +649,61 @@ def run_graphic_colors(driver, extension_id, origin, downloads):
             if saved != legend:
                 differences.append(f"{name} caption: live {legend}, displayed {saved}")
         assert not differences, "\n" + "\n".join(differences)
-        # Exercise the archive's ordinary document-flow fallback for older readers.
-        # Removing its @supports rule gives the same cascade as a browser without CSS anchors.
-        removed = driver.execute_script("""
-            for (const sheet of document.styleSheets) {
-                const i = [...sheet.cssRules].findIndex(rule => rule instanceof CSSSupportsRule &&
-                    rule.conditionText.includes("anchor(") && rule.cssText.includes("lg-projected-layer"));
-                if (i !== -1) { sheet.deleteRule(i); return true; }
-            }
-            return false;
-        """)
-        assert removed, "Missing conditional layout for a frame rendered outside its conversation wrapper"
+        driver.set_window_size(920, 760)
         image = driver.find_element(By.CSS_SELECTOR, 'img[alt="Chart portal"]')
-        assert swatches(driver, image) == expected["portal"], "An older reader would display a faded or hidden graphic"
+        assert swatches(driver, image) == expected["portal"]
         assert driver.execute_script("""
-            const img = arguments[0], row = img.closest("article"), next = row.nextElementSibling;
-            return img.getBoundingClientRect().top >= row.querySelector("p:last-child").getBoundingClientRect().bottom - 1 &&
-                img.getBoundingClientRect().bottom <= next.getBoundingClientRect().top + 1;
-        """, image), "A projected graphic must remain in its own message in ordinary document flow"
-        print("PASS graphic-colors: six graphics, 24 live/embedded/offline swatches, two captions and fallback layout", flush=True)
+            const img = arguments[0], [before, after] = [...img.closest("article").querySelectorAll("p")].slice(-2);
+            return !!(before.compareDocumentPosition(img) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+                !!(img.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+                before.getBoundingClientRect().bottom <= img.getBoundingClientRect().top + 1 &&
+                img.getBoundingClientRect().bottom <= after.getBoundingClientRect().top + 1;
+        """, image), "The projected graphic must remain between its captions after resize"
+        print("PASS graphic-colors: six graphics, 24 live/embedded/offline swatches, two captions and responsive reading order", flush=True)
+    finally:
+        with driver.context("chrome"):
+            driver.execute_script("Services.io.offline = false")
+
+
+def run_renderer_content(driver, extension_id, origin, downloads, mode):
+    many = mode == "renderer-many"
+    driver.get(origin + CHAT + "?layout=" + mode)
+    before = set(downloads.glob("*.html"))
+    click_toolbar(driver, extension_id)
+    archive = wait_for_file(driver, downloads, before, WebDriverWait(driver, 720 if many else 240), mode)
+    with driver.context("chrome"):
+        driver.execute_script("Services.io.offline = true")
+    try:
+        driver.get(archive.as_uri())
+        rows = driver.find_elements(By.CSS_SELECTOR, "article[data-message-author-role]")
+        cases = ("veil", "covered", "delayed", "native", "latched")
+        names = [f"{cases[i % len(cases)]}-{i + 1}" for i in range(30)] if many else (*cases, "never")
+        footer = driver.find_elements(By.CSS_SELECTOR, "footer[data-capture-warnings]")
+        assert bool(footer) != many
+        assert len(rows) == 2 * len(names) + 1 and not driver.find_elements(By.CSS_SELECTOR, "article iframe")
+        differences = []
+        expected = [[28, 22, 47], [255, 213, 119], [151, 212, 214], [117, 54, 74]]
+        for index, (row, name) in enumerate(zip(rows[1::2], names)):
+            expected[0][0] = 28 + (index * 3 if many else 0)
+            images = row.find_elements(By.CSS_SELECTOR, "img")
+            assert f"Before {name}" in row.text and f"After {name}" in row.text, row.text
+            if name == "never":
+                if images or "(unavailable)" not in row.text:
+                    differences.append(f"{name}: expected a visible unavailable note, got {len(images)} images and {row.text!r}")
+                continue
+            if len(images) != 1:
+                differences.append(f"{name}: expected one graphic, got {len(images)}")
+                continue
+            before, image_box, after = driver.execute_script("""
+                const [row, img] = arguments, p = row.querySelectorAll("p");
+                return [p[1].getBoundingClientRect().bottom, img.getBoundingClientRect().toJSON(), p[2].getBoundingClientRect().top];
+            """, row, images[0])
+            assert before <= image_box["top"] + 1 and image_box["bottom"] <= after + 1, name
+            raw, shown = swatches(driver, images[0], embedded=True), swatches(driver, images[0])
+            if raw != expected or shown != expected:
+                differences.append(f"{name}: embedded {raw}, displayed {shown}")
+        assert not differences, "\n" + "\n".join(differences)
+        print(f"PASS {mode}: checked {len(names)} graphic positions, embedded pixels and offline display", flush=True)
     finally:
         with driver.context("chrome"):
             driver.execute_script("Services.io.offline = false")
@@ -712,6 +751,8 @@ def run_standard_save(driver, extension_id, origin, downloads, mode):
 
 
 def run_case(driver, extension_id, origin, downloads, mode):
+    if mode in ("renderer-content", "renderer-many"):
+        return run_renderer_content(driver, extension_id, origin, downloads, mode)
     if mode == "graphic-colors":
         run_graphic_colors(driver, extension_id, origin, downloads)
         return
@@ -795,7 +836,7 @@ def main():
     package = Path(sys.argv[1]).resolve(strict=True)
     modes = sys.argv[2:] or ["window", "shells", "hydrate", "reverse", "transcript", "long", "window-500", "reverse-500",
                             "gap", "empty", "busy", "incomplete", "completing", "anonymous", "tool", "accessories", "stream", "stream-late",
-                            "disclosure", "attachments", "visuals", "missing-visual", "lazy-visuals-30", "portal-visuals", "graphic-colors", "deleted-images", "mixed", "no-messages", "cancel", "navigate", "navigate-late", "branch", "ordinary", "selection", "frame",
+                            "disclosure", "attachments", "visuals", "missing-visual", "lazy-visuals-30", "portal-visuals", "graphic-colors", "renderer-content", "renderer-many", "deleted-images", "mixed", "no-messages", "cancel", "navigate", "navigate-late", "branch", "ordinary", "selection", "frame",
                             "shortcut-window", "shortcut-selection"]
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)

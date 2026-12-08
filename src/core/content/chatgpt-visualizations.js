@@ -171,7 +171,7 @@ function paintSurface(node, doc) {
 		const box = anchor.getBoundingClientRect();
 		const y = Math.max(0, Math.min(doc.defaultView.innerHeight - 1, box.top + box.height / 2));
 		const hit = doc.elementsFromPoint(box.left + box.width / 2, y)[0];
-		let pending;
+		let pending, best = 0, ambiguous = false;
 		for (const frame of doc.querySelectorAll("iframe")) {
 			const frameOwner = frame.closest("[data-overlay-owner]")?.getAttribute("data-overlay-owner");
 			if (node.contains(frame) || frameOwner && owner && frameOwner != owner || !aligned(frame, anchor)) {
@@ -181,16 +181,17 @@ function paintSurface(node, doc) {
 			// check keeps a cached sandbox or the next chart out of this reply.
 			const host = frame.closest("[data-internal-render-app-block-state]") || frame.closest(GROUP) || frame.parentElement;
 			if (frameOwner && frameOwner == owner || hit && host.contains(hit) || frame.matches("[partition][sandbox]") && !frame.closest(AUTHORED)) {
-				const binding = { frame, host, surface: frame, anchor };
-				if (visible(frame) && (!pending || !visible(pending.frame)) && (host.contains(hit) || anchor.contains(hit))) {
-					return binding;
-				}
-				if (!pending || visible(frame) && !visible(pending.frame)) {
-					pending = binding;
+				const rank = 1 + (visible(frame) ? 2 : 0) + (host.contains(hit) ? 1 : 0);
+				if (rank > best) {
+					best = rank;
+					pending = { frame, host, surface: frame, anchor };
+					ambiguous = false;
+				} else if (rank == best) {
+					ambiguous = true;
 				}
 			}
 		}
-		if (pending) {
+		if (pending && !ambiguous) {
 			return pending;
 		}
 		return { host: anchor, surface: anchor };
@@ -294,6 +295,54 @@ function sameRegion(a, b) {
 	return a && b && ["x", "y", "width", "height", "offset", "fullHeight", "clipped"].every(key => a[key] == b[key]);
 }
 
+function nativeSurface(host) {
+	if (host.matches("canvas,svg,img")) {
+		return host;
+	}
+	// Capture the whole painting before a ChatGPT preview cover is composited.
+	// A card with its own caption or several drawings needs the complete card.
+	if (!host.matches(HOST) || !host.firstElementChild) {
+		return;
+	}
+	const drawings = host.querySelectorAll("canvas,svg,img");
+	if (drawings.length == 1 && host.textContent.trim() == drawings[0].textContent.trim()) {
+		const box = host.getBoundingClientRect(), art = drawings[0].getBoundingClientRect();
+		if (["top", "left", "bottom", "right"].every(key => Math.abs(box[key] - art[key]) <= 1)) {
+			return drawings[0];
+		}
+	}
+}
+
+async function readArtwork(binding, captureSurface, signal, waitForOpacity) {
+	const { frame, surface, anchor } = binding;
+	const art = frame || nativeSurface(surface);
+	if (!art || frame && frame != surface || !captureSurface) {
+		return;
+	}
+	const source = art.getAttribute("src"), inline = art.getAttribute("srcdoc");
+	const expiry = art.ownerDocument.defaultView.AbortSignal.timeout(5000);
+	const stop = signal ? art.ownerDocument.defaultView.AbortSignal.any([signal, expiry]) : expiry;
+	const result = await new Promise((resolve, reject) => {
+		stop.throwIfAborted();
+		const abort = () => reject(stop.reason);
+		stop.addEventListener("abort", abort, { once: true });
+		captureSurface(art, waitForOpacity).then(resolve, reject).finally(() => stop.removeEventListener("abort", abort));
+	}).catch(() => { signal?.throwIfAborted(); });
+	if (!art.isConnected || !surface.contains(art) || source != art.getAttribute("src") || inline != art.getAttribute("srcdoc") ||
+		anchor && (!anchor.isConnected || !aligned(frame, anchor))) {
+		return { revealing: true };
+	}
+	if (result?.pending) {
+		return { revealing: true };
+	}
+	const box = art.getBoundingClientRect();
+	const width = frame ? frame.clientWidth : Math.round(box.width), height = frame ? frame.clientHeight : Math.round(box.height);
+	if (result?.data && result.width == width && result.height == height) {
+		return { data: result.data, source: true, dimmed: result.dimmed, region: { x: 0, y: 0, width: result.width, height: result.height,
+			fullHeight: result.height, offset: 0, clipped: false } };
+	}
+}
+
 async function readPixels(binding, marker, turn, view, slot, captureRegion, signal, checkFrame) {
 	const { surface, anchor, frame } = binding;
 	const doc = surface.ownerDocument, win = doc.defaultView;
@@ -375,13 +424,13 @@ function sample(image, doc) {
 	const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
 	let contrast = 0, light = 0, dark = 0, hash = 0;
 	for (let i = 0; i < data.length; i += 4) {
-		contrast = Math.max(contrast, Math.abs(data[i] - data[0]), Math.abs(data[i + 1] - data[1]), Math.abs(data[i + 2] - data[2]));
+		contrast = Math.max(contrast, Math.abs(data[i] - data[0]), Math.abs(data[i + 1] - data[1]), Math.abs(data[i + 2] - data[2]), Math.abs(data[i + 3] - data[3]));
 		if (Math.min(data[i], data[i + 1], data[i + 2]) >= 198) {
 			light++;
 		} else if (Math.max(data[i], data[i + 1], data[i + 2]) <= 57) {
 			dark++;
 		}
-		hash = (Math.imul(hash, 31) + (data[i] >> 2) * 4096 + (data[i + 1] >> 2) * 64 + (data[i + 2] >> 2)) | 0;
+		hash = (Math.imul(hash, 31) + (data[i] >> 2) * 4096 + (data[i + 1] >> 2) * 64 + (data[i + 2] >> 2) + (data[i + 3] << 18)) | 0;
 	}
 	const pale = Math.max(light, dark) >= data.length / 4 * .985;
 	// A pale original still has real (sometimes very subtle) variation. Its actual
@@ -513,14 +562,14 @@ function findSlot(node, turn, slots, candidates, used) {
 	return slot;
 }
 
-export function conversationVisualizations(doc, captureRegion, now, signal) {
+export function conversationVisualizations(doc, captureRegion, now, signal, captureSurface) {
 	const messages = new Map(), win = doc.defaultView;
 	let detected = 0, captured = 0;
 	async function read(entry, view, collecting) {
-		const capturedBefore = captured, slots = messages.get(entry.key) || [];
+		const slots = messages.get(entry.key) || [];
 		const elements = targets(entry.node, slots), candidates = new Set(elements);
 		const marks = new Map(), projections = new Map(), used = new Set();
-		let waiting = false, unavailable = false, nextOffset;
+		let capturedStill = false, waiting = false, unavailable = false, nextOffset;
 		const top = Math.max(0, view.top), bottom = Math.min(win.innerHeight, view.top + view.size);
 		function approach(delta) {
 			if (delta > 2 && view.position + 2 < view.max) {
@@ -544,7 +593,7 @@ export function conversationVisualizations(doc, captureRegion, now, signal) {
 				}
 			}
 			const box = positionOf(node);
-			if (slot.png || !collecting || box.bottom < top || box.top > bottom + view.size / 4) {
+			if (slot.png && !(slot.retry && slot.recheckColor) || !collecting || box.bottom < top || box.top > bottom + view.size / 4) {
 				continue;
 			}
 			const exposure = Math.min(box.bottom, bottom) - Math.max(box.top, top);
@@ -561,12 +610,22 @@ export function conversationVisualizations(doc, captureRegion, now, signal) {
 			slot.label = displayLabel(frame || host) || slot.label;
 			slot.started ??= now();
 			const retained = !!anchor || node.matches("[data-visualization-frame-anchor][data-overlay-owner]") || frame?.hasAttribute("partition");
-			const mayWait = now() - slot.started < (!slot.known ? 7500 : slot.retry ? LOAD_WAIT : retained ? RETAINED_WAIT : LOAD_WAIT);
-			if (host.matches(FAILED) || host.querySelector(FAILED)) {
-				unavailable ||= !!slot.known;
+			const dimPreview = slot.recheckColor && slot.rendererDimAt !== undefined;
+			const budget = !slot.known ? 7500 : (slot.retry ? dimPreview : retained) ? RETAINED_WAIT : LOAD_WAIT;
+			const mayWait = now() - slot.started < budget;
+			if (slot.png && !mayWait) {
+				slot.recheckColor = false;
 				continue;
 			}
-			if (loading(host, frame)) {
+			if (host.matches(FAILED) || host.querySelector(FAILED)) {
+				slot.recheckColor = false;
+				unavailable ||= !!slot.known && !slot.png;
+				continue;
+			}
+			const busy = loading(host, frame);
+			const inspectHidden = busy && captureSurface && frame == surface && frame?.clientWidth && frame.clientHeight &&
+				(frame.hasAttribute("srcdoc") || frame.hasAttribute("src")) && (retained || host.matches(HOST));
+			if (busy && !inspectHidden) {
 				slot.readySince = undefined;
 				waiting ||= mayWait;
 				unavailable ||= !!slot.known && !mayWait;
@@ -581,7 +640,7 @@ export function conversationVisualizations(doc, captureRegion, now, signal) {
 			// active animation. Observe that live style before removing copied alpha to
 			// collect its pixels. A permanently translucent chart retains its real opacity.
 			const alpha = compositedOpacity(surface);
-			if (alpha > 0 && alpha < .98) {
+			if (!(captureSurface && frame == surface) && alpha > 0 && alpha < .98) {
 				slot.dimSince ??= now();
 				if (mayWait && now() - slot.dimSince < PALE_PAINT_WAIT) {
 					waiting = true;
@@ -611,7 +670,12 @@ export function conversationVisualizations(doc, captureRegion, now, signal) {
 				continue;
 			}
 			try {
-				const result = await readPixels(binding, node, entry.node, view, slot, captureRegion, signal, mayWait);
+				// The final chart can reach the recovery visit only seconds after its first
+				// sample. Allow the same renderer startup interval from the first observed
+				// global opacity, regardless of how little conversation follows it.
+				const waitForOpacity = slot.retry && dimPreview && now() - slot.rendererDimAt < RETAINED_WAIT;
+				const result = await readArtwork(binding, captureSurface, signal, waitForOpacity) ||
+					!busy && await readPixels(binding, node, entry.node, view, slot, captureRegion, signal, mayWait);
 				if (result?.revealing) {
 					slot.probe = undefined;
 					waiting ||= mayWait;
@@ -636,11 +700,14 @@ export function conversationVisualizations(doc, captureRegion, now, signal) {
 				await image.decode();
 				const paint = sample(image, doc);
 				const { ink, hash } = paint;
-				const sameBand = sameRegion(slot.probe?.region, region);
+				const sameBand = sameRegion(slot.probe?.region, region) && slot.probe.source == result.source;
 				if (!sameBand) {
-					slot.probe = { region, since: now() };
+					slot.probe = { region, source: result.source, since: now() };
 				}
 				const observed = now();
+				if (result.dimmed) {
+					slot.rendererDimAt ??= observed;
+				}
 				const stable = sameBand && slot.probe.hash == hash && observed - slot.probe.at >= 350;
 				if (slot.probe.hash != hash && changingOpacity(slot.probe.pixels, paint.data)) {
 					slot.probe.fadeAt = observed;
@@ -651,20 +718,29 @@ export function conversationVisualizations(doc, captureRegion, now, signal) {
 				} else {
 					slot.probe.paleAt = undefined;
 				}
-				const watchingPale = mayWait && slot.probe.paleAt !== undefined && !slot.hasInk && observed - slot.probe.paleAt < PALE_PAINT_WAIT;
+				const watchingPale = mayWait && !(slot.retry && dimPreview) && slot.probe.paleAt !== undefined && (!slot.hasInk || slot.recheckColor) && observed - slot.probe.paleAt < PALE_PAINT_WAIT;
 				const fading = slot.probe.fadeAt !== undefined && observed - slot.probe.fadeAt < 750;
 				// A ready sandbox can still show a flat blank while its chart paints. A blank
 				// band is usable after some of a tall graphic has demonstrably rendered.
-				const painted = ink || slot.hasInk;
+				const painted = ink || !slot.png && slot.hasInk;
 				if (painted) {
 					if (!mayWait || !watchingPale && !fading && (stable || observed - slot.probe.since >= 2000)) {
-						addSlice(slot, region, image, doc);
+						const previous = slot.png;
+						if (!previous || result.source && !result.dimmed && (!paint.pale || dimPreview)) {
+							addSlice(slot, region, image, doc);
+						}
 						if (slot.png) {
+							// Keep a valid pale original. One later visit can replace it with a
+							// settled full-color rendering supplied by the drawing itself.
+							slot.recheckColor = !slot.retry && result.source && (paint.pale || result.dimmed);
+							capturedStill ||= previous != slot.png;
 							if (!node.contains(surface)) {
 								slot.projection = new WeakRef(surface);
 								projections.set(node, surface);
 							}
-							captured++;
+							if (!previous) {
+								captured++;
+							}
 						}
 						slot.started = now();
 						slot.hasInk ||= ink;
@@ -686,7 +762,7 @@ export function conversationVisualizations(doc, captureRegion, now, signal) {
 				unavailable ||= !mayWait;
 			}
 		}
-		return { marks, projections, capturedStill: captured != capturedBefore, waiting, unavailable, nextOffset };
+		return { marks, projections, capturedStill, waiting, unavailable, nextOffset };
 	}
 
 	function finish(record) {
@@ -727,8 +803,6 @@ export function conversationVisualizations(doc, captureRegion, now, signal) {
 					replacement = output.createElement("figure");
 					replacement.append(image, caption);
 				}
-			} else if (marker?.firstElementChild) {
-				replacement = marker.firstElementChild;
 			} else {
 				replacement = output.createElement("span");
 				replacement.textContent = slot.label + " (unavailable)";
@@ -754,8 +828,8 @@ export function conversationVisualizations(doc, captureRegion, now, signal) {
 		}
 		return missing;
 	}
-	function pendingKeys() {
-		return new Set(Array.from(messages).filter(([, slots]) => slots.some(slot => slot.known && !slot.png && !slot.savedNative)).map(([key]) => key));
+	function pendingKeys(recheckColors = false) {
+		return new Set(Array.from(messages).filter(([, slots]) => slots.some(slot => slot.known && (!slot.png && !slot.savedNative || recheckColors && slot.recheckColor))).map(([key]) => key));
 	}
 	function retry() {
 		for (const slots of messages.values()) {

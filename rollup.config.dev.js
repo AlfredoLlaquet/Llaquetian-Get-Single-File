@@ -99,6 +99,14 @@ export default [{
 		plugins: []
 	}]
 }, {
+	input: ["src/core/content/chatgpt-renderer.js"],
+	output: [{
+		file: "lib/single-file-chatgpt-renderer.js",
+		format: "es",
+		plugins: []
+	}],
+	plugins: [resolve()]
+}, {
 	input: ["src/core/content/content-frames.js"],
 	output: [{
 		file: "lib/single-file-extension-frames.js",

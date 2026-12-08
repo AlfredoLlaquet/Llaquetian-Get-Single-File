@@ -222,18 +222,29 @@ function rememberBand(bands, first, last) {
 
 const REPLY_BODY = "[data-response-body],[data-assistant-markdown],[data-markdown-text-style],.markdown,[data-message-author-role='assistant']";
 
-function authoredBounds(node, fallback) {
+function authoredBounds(node, fallback, includeLayout = false) {
 	// Turn containers can have a minimum height of an entire screen beneath
 	// one line of text. Put the discovery opportunity on the reply itself.
 	const elements = node.matches(REPLY_BODY) ? [node] : Array.from(node.querySelectorAll(REPLY_BODY));
+	// Keep margins and reservations inside the message, along with any widget
+	// mounted beside the authored body. The outer turn alone may have a screen
+	// of trailing whitespace after a fully captured answer.
+	if (includeLayout) {
+		elements.push(...node.children);
+	}
 	const range = node.ownerDocument.createRange();
 	let top = Infinity, bottom = -Infinity;
 	for (const element of elements) {
 		range.selectNodeContents(element);
-		const rect = range.getBoundingClientRect();
-		if (rect.height && rect.width) {
-			top = Math.min(top, rect.top);
-			bottom = Math.max(bottom, rect.bottom);
+		const boxes = [range.getBoundingClientRect()];
+		if (includeLayout) {
+			boxes.push(element.getBoundingClientRect());
+		}
+		for (const rect of boxes) {
+			if (rect.height && rect.width) {
+				top = Math.min(top, rect.top);
+				bottom = Math.max(bottom, rect.bottom);
+			}
 		}
 	}
 	return top < bottom ? { top, bottom } : fallback;
@@ -241,15 +252,15 @@ function authoredBounds(node, fallback) {
 
 // Work in reply-relative coordinates. One long reply can contain many screens
 // of prose and widgets, and a virtualizer can disconnect it between scrolls.
-function discoverReply(entry, row, view, dwell, seen, now, started, stableSince) {
-	const rect = entry.node.getBoundingClientRect(), height = rect.height;
+function discoverReply(entry, row, view, dwell, seen, now, started, stableSince, knownGraphic) {
+	const rect = entry.node.getBoundingClientRect();
 	const top = Math.max(view.top, 0), bottom = Math.min(view.top + view.size, entry.node.ownerDocument.defaultView.innerHeight);
 	const margin = Math.min(72, (bottom - top) * 0.14);
 	const low = top + (view.position <= 2 ? 0 : margin);
 	const high = bottom - (view.max - view.position <= 2 ? 0 : margin);
 	const quick = dwell == TEXT_DISCOVERY_WAIT || dwell == EARLY_REPLY_WAIT;
 	const bands = quick ? row.quick : row.checked;
-	const area = quick ? authoredBounds(entry.node, rect) : rect;
+	const area = quick || knownGraphic ? authoredBounds(entry.node, rect, !quick) : rect;
 	let first = Math.max(area.top, low) - rect.top, last = Math.min(area.bottom, high) - rect.top;
 	if (last <= first || covers(row.checked, first, last) || covers(bands, first, last)) {
 		return {};
@@ -264,8 +275,8 @@ function discoverReply(entry, row, view, dwell, seen, now, started, stableSince)
 	}
 	// An incoming, short answer can be shown in full. Stop where its center is
 	// visible instead of spending its one opportunity on a sliver at the edge.
-	if (!quick && height <= high - low && rect.bottom > high && view.max - view.position > 2) {
-		return { nextOffset: Math.max(1, Math.ceil((rect.top + rect.bottom - low - high) / 2)) };
+	if (!quick && area.bottom - area.top <= high - low && area.bottom > high && view.max - view.position > 2) {
+		return { nextOffset: Math.max(1, Math.ceil((area.top + area.bottom - low - high) / 2)) };
 	}
 	let visit = seen.get(entry.key);
 	if (!visit || visit.node != entry.node || Math.abs(visit.position - view.position) > 2) {
@@ -445,7 +456,7 @@ function plainSnapshot(entry, archive) {
 	}
 }
 
-export async function collectChatGPTConversation({ doc = document, signal, onProgress, onVisualProgress, onPhase, onWarning, waitIfPaused, captureRegion } = {}) {
+export async function collectChatGPTConversation({ doc = document, signal, onProgress, onVisualProgress, onPhase, onWarning, waitIfPaused, captureRegion, captureSurface } = {}) {
 	const url = new URL(doc.location.href), win = doc.defaultView;
 	const wallTime = () => win.performance.now();
 	let pausedTime = 0, lastMutation = 0, phase;
@@ -547,7 +558,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 	const waitingForUploads = new Map(), delayedGeneratedImages = new Set();
 	let sawPermanentEmpty = false;
 	const archive = newArchive(doc, first);
-	const visuals = conversationVisualizations(doc, captureRegion, now, signal);
+	const visuals = conversationVisualizations(doc, captureRegion, now, signal, captureSurface);
 	const replyViews = new Map(), firstReplies = new Set();
 	let sawVisualization = false, reportedVisuals, recovery = false, observedWait = EMPTY_REGION_WAIT, settledAt = now();
 	function reportVisuals() {
@@ -669,7 +680,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 						} else if (firstReplies.has(key)) {
 							dwell = EARLY_REPLY_WAIT;
 						}
-						const discovery = discoverReply(entry, row, view, dwell, visits, now(), start, Math.max(settledAt, lastMutation));
+						const discovery = discoverReply(entry, row, view, dwell, visits, now(), start, Math.max(settledAt, lastMutation), marks.size > 0 && !sentinels.length);
 						waiting ||= discovery.waiting;
 						waitingForVisuals ||= dwell > TEXT_DISCOVERY_WAIT && discovery.waiting;
 						if (discovery.nextOffset > 0) {
@@ -889,7 +900,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 		// The first visual may have appeared halfway down the conversation.
 		// Recheck replies that only got the short text-only visit, along with
 		// known graphics that Firefox could not yet copy in full.
-		const pending = visuals.pendingKeys();
+		const pending = visuals.pendingKeys(true);
 		const needsDiscovery = row => row.quick.some(([first, last]) => !covers(row.checked, first, Math.min(last, row.height)));
 		const candidates = Array.from(replyViews).filter(([key, row]) => pending.has(key) || row.widgetTimedOut || needsDiscovery(row))
 			.sort((a, b) => a[1].position - b[1].position);
@@ -899,7 +910,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 		visuals.retry();
 		recovery = true;
 		for (const [key, row] of candidates) {
-			if (!needsDiscovery(row) && !row.widgetTimedOut && !visuals.pendingKeys().has(key)) {
+			if (!needsDiscovery(row) && !row.widgetTimedOut && !visuals.pendingKeys(true).has(key)) {
 				continue; // An overlapping visit already recovered this reply.
 			}
 			row.pendingSince?.clear();
@@ -910,7 +921,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 			while (true) {
 				const { step } = await capture();
 				const end = Math.min(view.max, row.position + row.height - view.size / 2);
-				if (view.position + 2 >= end || !needsDiscovery(row) && !row.widgetTimedOut && !visuals.pendingKeys().has(key)) {
+				if (view.position + 2 >= end || !needsDiscovery(row) && !row.widgetTimedOut && !visuals.pendingKeys(true).has(key)) {
 					break;
 				}
 				const previous = view.position;
