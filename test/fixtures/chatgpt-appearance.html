@@ -36,6 +36,16 @@
 	.medium-bubble { background: var(--bubble); border-radius: 18px; padding: 9px 16px }
 	.markdown h3 { font-size: 19px; line-height: 28px; margin: 0 0 8px }
 	.markdown p { margin: 0 0 12px }
+	#divider-examples { --rule-color: color-mix(in srgb, var(--ink) 10%, transparent); padding-block: 4px }
+	.padded-divider {
+		box-sizing: content-box; height: 1px; padding-block: 8px;
+		background-color: var(--rule-color); background-clip: content-box;
+	}
+	.thick-divider { height: 4px; padding-block: 5px }
+	.shared-divider { box-sizing: border-box; height: var(--x-height) }
+	.filled-band { background-clip: border-box; margin-bottom: 3px }
+	#divider-examples hr { margin: 0; border: 0 }
+	#divider-examples .border-divider { border-top: 3px solid var(--rule-color) }
 	.markdown pre {
 		background: var(--code); border: 1px solid var(--edge); border-radius: 8px;
 		padding: 10px 14px; margin: 0 0 12px; line-height: 21px; overflow-x: auto;
@@ -138,6 +148,14 @@
 						</div>
 					</div>
 				</div></div>
+				<div id="divider-examples">
+					<div class="padded-divider"></div>
+					<div id="shared-divider" class="padded-divider shared-divider" data-d-component="divider" aria-hidden="true" style="--x-height:17px"></div>
+					<hr class="padded-divider">
+					<div class="padded-divider thick-divider" data-w-component="divider"></div>
+					<div class="padded-divider filled-band"></div>
+					<hr class="border-divider">
+				</div>
 			</div>
 		</section>
 	</div>

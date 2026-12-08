@@ -61,11 +61,43 @@ PROPERTIES = {
 }
 
 
+def divider_pixels(driver):
+    examples = driver.find_element("id", "divider-examples")
+    scroller = driver.execute_script('return document.getElementById("thread") || document.scrollingElement')
+    position = driver.execute_script("return arguments[0].scrollTop", scroller)
+    try:
+        screenshot = "data:image/png;base64," + examples.screenshot_as_base64
+    finally:
+        # Firefox scrolls the sample into view when taking its screenshot.
+        driver.execute_script("arguments[0].scrollTop = arguments[1]", scroller, position)
+    pixels = driver.execute_async_script("""
+        const [element, screenshot, done] = arguments;
+        const image = new Image();
+        image.onload = () => {
+            const canvas = document.createElement("canvas");
+            canvas.width = image.naturalWidth;
+            canvas.height = image.naturalHeight;
+            const context = canvas.getContext("2d");
+            context.drawImage(image, 0, 0);
+            const column = context.getImageData(Math.floor(canvas.width / 2), 0, 1, canvas.height).data;
+            const height = element.getBoundingClientRect().height;
+            done(Array.from({length: height}, (_, row) => {
+                const start = 4 * Math.floor((row + 0.5) * canvas.height / height);
+                return column.slice(start, start + 3).join(",");
+            }));
+        };
+        image.src = screenshot;
+    """, examples, screenshot)
+    # Firefox 160 can include the page outside a fractional screenshot edge.
+    # These two rows at either end belong to the test frame around the dividers.
+    return pixels[2:-2]
+
+
 def measure(driver):
     # Normalize geometry to the center of the scrollable surface and the first prompt.
     # This compares the chat even when the live scroll offset and app chrome differ.
     driver.execute_async_script("const done = arguments[0]; document.fonts.ready.then(() => done(true))")
-    return driver.execute_script("""
+    measurements = driver.execute_script("""
         const [properties] = arguments;
         const column = document.querySelector("#thread") || document.documentElement;
         const first = document.getElementById("prompt-bubble").getBoundingClientRect();
@@ -94,10 +126,26 @@ def measure(driver):
         }
         return {geometry, styles, surface, tableTravel};
     """, PROPERTIES)
+    measurements["divider_pixels"] = divider_pixels(driver)
+    return measurements
 
 
 def compare(theme, width, live, archive):
     mismatches = []
+    rows = live["divider_pixels"]
+    background = rows[0]
+    ink = next((color for color in rows if color != background), None)
+    assert ink, "The dividers must be visible against the page"
+    # Three ways to draw a one-pixel line, a thicker line, a filled band and a border.
+    thin_divider = [background] * 8 + [ink] + [background] * 8
+    expected = ([background] * 2 + thin_divider * 3
+                + [background] * 5 + [ink] * 4 + [background] * 5
+                + [ink] * 17 + [background] * 3 + [ink] * 3 + [background] * 2)
+    # Firefox can round a fractional screenshot origin by one pixel. Every painted
+    # line and every gap between lines must still have exactly the specified height.
+    positions = (expected, [background] + expected[:-1], expected[1:] + [background])
+    assert rows in positions, f"{theme}, {width}px: unexpected live divider pixels {rows}"
+    assert archive["divider_pixels"] in positions, f"{theme}, {width}px: offline divider pixels {archive['divider_pixels']}"
     if live["surface"] != archive["surface"]:
         mismatches.append(f"surface: {live['surface']} -> {archive['surface']}")
     for element, distance in live["tableTravel"].items():
@@ -182,11 +230,12 @@ def verify_clean_archive(driver):
             messages: document.querySelectorAll("article[data-message-author-role]").length,
             end: bottom.includes("Additional message 38 in the conversation."),
             citation: document.getElementById("citation-link")?.pathname,
+            decorativeDivider: document.getElementById("shared-divider")?.getAttribute("aria-hidden"),
             online: navigator.onLine
         };
     """)
     assert report == {"chrome": [], "interactive": 0, "messages": 38, "end": True,
-                      "citation": "/source-report", "online": False}, report
+                      "citation": "/source-report", "decorativeDivider": "true", "online": False}, report
 
 
 def capture_appearance(driver, extension_id, url, directory, theme):

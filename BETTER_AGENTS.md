@@ -90,6 +90,7 @@ Recognize generated-image tombstones at the tile or status level. Keep the site�
 | 2026-12-08 | Alfredo reported more washed-out graphics and blank reserved spaces in 1.44.1.3. A local Firefox save reproduced the persistent preview cover and the false acceptance of a patterned background. | Version `1.44.1.4` copies the drawing from its own renderer, rechecks pale stills and places the real image in the reading order. Added covered, delayed, native and permanently empty cases, refreshed both package pairs and retained the previous numbered ZIPs. |
 | 2026-12-08 | An offline conversation contained all 30 original PNGs, but Firefox displayed eight as completely transparent and eleven as partly transparent. ChatGPT’s live markup identified the picture and its loading cover as separate elements. | Version `1.44.1.5` copies the original image with the reveal complete, omits its loading cover and labels illustrations for which ChatGPT never supplies a source. Tests compare the displayed colors and the original PNG bytes after a toolbar save. |
 | 2026-12-08 | In a language chart with 12 rows, the saved HTML contained each blue rectangle and each percentage, but every rectangle had zero height. The public shared page also assigned bar and label widths through CSS custom properties. On a narrower screen, the saved message’s fixed grid column clipped the longest bars. | Version `1.44.1.6` retains the dimensions of chart elements, keeps percentage widths responsive and lets ordinary message text wrap. The message column can resize and the spacing before each value is preserved. The Firefox test checks actual painted bars at two window widths. |
+| 2026-12-08 | The saved conversation painted a one-pixel section divider as a 17-pixel gray band. | Version `1.44.1.7` copies the computed CSS `background-clip` property along with the background color and padding. The archive also retains visible decorative dividers that ChatGPT hides from screen readers. |
 
 For changes predating the fork, the upstream commit above and its ancestors contain the original file-level history.
 
@@ -104,6 +105,14 @@ For changes predating the fork, the upstream commit above and its ancestors cont
 | `python3 test/firefox-chatgpt-appearance.py ./singlefile-extension-firefox.zip` | Compares the live conversation with the reopened offline archive in Firefox using the same browser and window size. |
 
 On the downloaded HTML, check the first and last messages, a message from the middle, order, repeated wording from distinct messages, and the rendering of rich content. Check that the open conversation returns to its reading position after the capture.
+
+### Horizontal divider verification for version 1.44.1.7, December 8, 2026
+
+The reported divider occupies 17 vertical pixels. ChatGPT paints the center pixel and leaves the eight pixels above and below it clear. Version 1.44.1.6 kept the height, padding and gray background color but omitted the CSS rule that restricts the background to the content area. Firefox then painted all 17 pixels in the saved conversation. A shared conversation can also mark a divider with `aria-hidden="true"`. The extension copies the visible divider along with that attribute so it looks the same and remains silent for screen readers.
+
+A Firefox 160 toolbar test replayed the reported public conversation with its original page, renderer and stylesheets served locally. Version 1.44.1.6 dropped the shared-page divider between the two search interfaces. With 1.44.1.7, the offline file displayed the same single row of gray pixels as the rendered page at window widths of 940 and 1,280 pixels. Firefox measured eight pixels of clear padding on each side of the line and the same 16-pixel gaps to the neighboring sections.
+
+The Firefox appearance test samples each row of pixels down the middle of six examples before saving and after reopening the toolbar download offline. Three examples draw a one-pixel line using different markup, including a shared-page component and a native HTML horizontal rule. The other examples are a four-pixel divider, a deliberately filled 17-pixel band and a three-pixel horizontal rule drawn with a border. Run the `light` and `dark` cases to check the color and spacing at window widths of 540 and 1,100 pixels.
 
 ### Bar chart verification for version 1.44.1.6, December 8, 2026
 
@@ -241,7 +250,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `.github/FUNDING.yml` | Upstream funding links recognized by GitHub. |
 | `.github/ISSUE_TEMPLATE/bug_report.md` | GitHub template for reporting a reproducible defect. |
 | `.github/ISSUE_TEMPLATE/feature_request.md` | GitHub template for proposing a feature. |
-| `.github/workflows/ci.yml` | Installs dependencies, lints, tests, builds, and checks committed output and package invariants. Uses the packaged Firefox add-on to test delayed graphics, detached frames, fading pictures within replies, missing images, the size and color of HTML chart bars, and archived colors and runs the pinned upstream functional suite with the fork’s archive identity assertion. |
+| `.github/workflows/ci.yml` | Installs dependencies, lints, tests, builds, and checks committed output and package invariants. Uses the packaged Firefox add-on to test delayed graphics, detached frames, fading pictures within replies, missing images, the size and color of HTML chart bars, archived colors and the painted thickness of dividers. Runs the pinned upstream functional suite with the fork’s archive identity assertion. |
 | `.github/workflows/publish.yml` | Inherited Firefox publishing workflow with credential checks, validation and store-submission steps. |
 
 ### Firefox translations
@@ -277,7 +286,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `src/core/content/content-frames.js` | Registers extension fetch support in page frames. Routes direct capture to the identified renderer on demand and reports fades for the tab fallback. |
 | `src/core/content/content.js` | Handles save and capture messages in the top-level tab, gathers capture input, calls SingleFile and handles progress or cancellation. |
 | `src/core/content/chatgpt-conversation.js` | Recognizes conversation routes, tracks visible regions within replies, waits for pending widgets, revisits incomplete windows, samples final styles for completed graphics, and assembles messages and recovery notes in order. |
-| `src/core/content/chatgpt-appearance.js` | Copies the live message presentation, places uploads above their prompt and preserves the color of reply illustrations, the dimensions of chart bars and the layout of surrounding text. |
+| `src/core/content/chatgpt-appearance.js` | Copies the live message presentation, places uploads above their prompt and preserves the color of reply illustrations, the dimensions of chart bars, the painted thickness of dividers and the layout of surrounding text. |
 | `src/core/content/chatgpt-renderer.js` | Inspects a drawing document, identifies an active nested frame and rasterizes authored HTML, SVG, decoded images and canvas using the pinned modern-screenshot distribution. |
 | `src/core/content/chatgpt-visualizations.js` | Recognizes inline widgets, resolves the active frame or native chart, checks for whole-graphic fades, verifies painted regions, joins tall graphics and chooses one offline representation for each position. |
 | `src/core/content/chatgpt-generated-images.js` | Recognizes deleted generated images, identifies the image and loading cover in an illustrated reply, and checks whether Firefox has loaded each visible picture. |
@@ -432,14 +441,14 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `test/fixtures/chatgpt-scroll.html` | Local conversation fixture with a scrollable window of rendered messages, including uploads, deleted image placeholders, mixed galleries, delayed opaque frames, canvases and a multi-viewport chart at known positions. |
 | `test/fixtures/chatgpt-upload.png` | A 720-by-288-pixel landscape image that reveals whether the saved picture was cropped to its thumbnail. |
 | `test/fixtures/chatgpt-bar-chart.html` | Supplies bar charts with direct and variable-based sizes, different heights, zero values and fixed-width labels for comparison before and after export. |
-| `test/fixtures/chatgpt-appearance.html` | Supplies styled conversations with distinguishable message layout and rich formatting for comparison with the saved archive. |
+| `test/fixtures/chatgpt-appearance.html` | Supplies styled conversations with distinguishable message layout, padded dividers, colored bands and rich formatting for comparison with the saved archive. |
 | `test/fixtures/appearance-marker.woff` | Original one-glyph web font used to test that the downloaded conversation can display an embedded font while Firefox is offline. |
 | `test/fixtures/chatgpt-lazy-visuals.html` | Supplies a virtualized chat with 30 identifiable graphics that cancel pending mounts when scrolled away, plus a separate six-graphic case with retained frames, ordinary app blocks and a native chart. |
 | `test/fixtures/chatgpt-reply-images.html` | Generates 30 original PNGs to check reply images at different stages of their fade, plus a three-picture case in which the middle image never loads. |
 | `test/fixtures/chatgpt-renderer-content.html` | Supplies covered, late and empty drawings and a 30-chart variation with distinct colors. |
 | `test/fixtures/chatgpt-graphic-colors.html` | Supplies charts with full-graphic fades and deliberately translucent colors, including nested renderers and a separately positioned frame. |
 | `test/firefox-chatgpt.py` | Runs the packaged extension against isolated HTTPS conversation fixtures and checks keyboard and toolbar saves, message order, recovery, and the ownership, placement and offline display of uploads, generated images and inline graphics. Checks graphic placement and color after reopening the file offline, including all 30 late-mounted charts and separate checks of the embedded PNG and its displayed opacity. |
-| `test/firefox-chatgpt-appearance.py` | Compares the chat's live appearance with the reopened offline archive and checks for unwanted interface elements. |
+| `test/firefox-chatgpt-appearance.py` | Compares the chat's live appearance with the reopened offline archive, measures divider pixels in both themes and checks for unwanted interface elements. |
 | `test/domain-profile-menu.test.js` | Verifies that the selected profile shown in a context menu follows the active domain. |
 | `test/fetch-headers.test.js` | Checks parsing of response headers returned by the extension fetch transport. |
 | `test/fetch-referrer-retry.test.js` | Exercises the retry decision and referrer bookkeeping for failing resource requests. |

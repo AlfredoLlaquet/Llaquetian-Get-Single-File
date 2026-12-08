@@ -20,7 +20,7 @@ You’ll find **Llaquetian Get Single File** in Firefox’s **Extensions** menu.
 
 If you previously assigned your own shortcut to **Save the selected tabs or their selected contents**, Firefox keeps that choice when you update.
 
-[firefox-download]: https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Firefox-1.44.1.6.zip
+[firefox-download]: https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Firefox-1.44.1.7.zip
 
 ## Save a conversation
 
@@ -37,7 +37,7 @@ If a message stays empty, ChatGPT is still writing, or the extension detects a g
 
 The file contains the displayed exchange in reading order. It follows the chat's light or dark appearance, message alignment and spacing, typography, and prompt bubbles. Headings, code blocks, lists, tables, links and images within replies retain their place. Opening the file in a different-sized window can change where lines wrap. Its browser tab uses the conversation title. Screen readers can identify each speaker without adding extra headings to the chat.
 
-Bar charts keep their colors and the relative lengths of their bars when you resize the saved conversation.
+Horizontal dividers keep their original thickness and the space above and below them. Bar charts keep their colors and the relative lengths of their bars when you resize the saved conversation.
 
 The saved file shows the pictures you attached directly above your message, in their original order. Any picture Firefox could read is available offline. If ChatGPT supplies only a preview, the file shows that preview.
 
@@ -107,7 +107,7 @@ The default destination is a local download. Existing SingleFile profiles can se
 
 ### Build, verification, and maintenance
 
-Fork version **1.44.1.6** incorporates [SingleFile 1.44.1](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.44.1) at revision `cd40101`, with **single-file-core 1.22.0**. Upstream removed the Firefox `contextualIdentities` permission, which could re-enable Container Tabs at startup. Auto-save lists open containers by their Firefox identifiers and retains previously checked containers. SingleFile’s tab menu can also save several pages in a self-extracting archive or add pages to an archive in progress. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The npm version is `1.44.1-llaquetian.6`. Firefox loads the checked-in runtime from `lib/`.
+Fork version **1.44.1.7** incorporates [SingleFile 1.44.1](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.44.1) at revision `cd40101`, with **single-file-core 1.22.0**. Upstream removed the Firefox `contextualIdentities` permission, which could re-enable Container Tabs at startup. Auto-save lists open containers by their Firefox identifiers and retains previously checked containers. SingleFile’s tab menu can also save several pages in a self-extracting archive or add pages to an archive in progress. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The npm version is `1.44.1-llaquetian.7`. Firefox loads the checked-in runtime from `lib/`.
 
 This distribution is unsigned. A persistent installation in standard Firefox requires a Mozilla-signed build of this fork. [Mozilla's installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/).
 
@@ -117,7 +117,7 @@ The GitHub project ZIP includes the built extension inside a top-level folder. A
 
 #### Building from source
 
-The corresponding source ZIP includes the capture engine, build scripts, dependency lockfile, tests, and license notices. [Download the corresponding source](https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Source-1.44.1.6.zip).
+The corresponding source ZIP includes the capture engine, build scripts, dependency lockfile, tests, and license notices. [Download the corresponding source](https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Source-1.44.1.7.zip).
 
 For a development build, use Node.js 26 with npm, Bash, and the `zip` command. Run the following in the repository root.
 
@@ -137,6 +137,10 @@ The end-to-end tests drive Firefox's actual toolbar and open the downloaded HTML
 python3 test/firefox-chatgpt.py singlefile-extension-firefox.zip
 python3 test/firefox-chatgpt-appearance.py singlefile-extension-firefox.zip
 ```
+
+#### Version 1.44.1.7
+
+ChatGPT sometimes draws a one-pixel divider with eight pixels of clear space above and below it. Earlier saves filled the entire 17-pixel strip with gray. The extension now keeps the background inside the area ChatGPT paints. It also preserves decorative dividers on shared pages. [Firefox divider tests](BETTER_AGENTS.md#horizontal-divider-verification-for-version-14417-december-8-2026).
 
 #### Version 1.44.1.6
 

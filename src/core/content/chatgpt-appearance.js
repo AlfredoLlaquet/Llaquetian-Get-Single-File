@@ -40,6 +40,7 @@ const DISCARD = [
 	".sr-only:not(.katex-mathml)", "[data-testid$='turn-action-button']", "[data-testid='collapsible-user-message-toggle']"
 ].join(",");
 const STATIC_BUTTON_CONTENT = "img,video,audio,canvas,math,svg[role='img'],svg[aria-label]";
+const DIVIDER = "hr,[role='separator']:empty,[data-d-component='divider'],[data-w-component='divider']";
 const ANSWER_DISCLOSURE = "[data-streaming-response-group] [data-item-anchor][data-dimension][data-clip] button[aria-expanded]";
 const AUTHORED = "[data-message-author-role],[data-user-message-bubble],[data-response-body],[data-assistant-markdown],[data-markdown-text-style],.markdown";
 const STATIC_PREVIEW = "[data-testid='codex-collaboration-inline'] li button[aria-label],[data-testid*='citation'],[data-testid*='attachment']";
@@ -56,7 +57,7 @@ const TEXT = [
 	"white-space", "overflow-wrap", "word-break", "tab-size", "vertical-align"
 ];
 const BOX = [
-	"display", "box-sizing", "background-color", "background-image", "border-top", "border-right", "border-bottom",
+	"display", "box-sizing", "background-color", "background-image", "background-clip", "border-top", "border-right", "border-bottom",
 	"border-left", "border-radius", "corner-shape", "box-shadow", "padding", "margin-top", "margin-bottom", "min-width", "max-width",
 	"opacity", "overflow-x", "overflow-y", "list-style-type", "list-style-position", "unicode-bidi"
 ];
@@ -406,9 +407,9 @@ function appearance(source, target, context, math, citation) {
 				properties.set("width", "fit-content");
 			}
 		}
-		// An empty colored box can be a chart bar. Its contents cannot supply its height offline.
+		// Empty chart bars and painted horizontal rules need their height to draw a background.
 		// Keep message shells free to grow as the conversation wraps in a different window.
-		const paintedBox = source.matches("div:empty,span:empty") && !transparent(style.backgroundColor);
+		const paintedBox = source.matches("div:empty,span:empty,hr") && !transparent(style.backgroundColor);
 		if (source != context.turn && (component || paintedBox)) {
 			const height = authoredSize(source, style, "height", "blockSize", component);
 			if (height || paintedBox && parseFloat(style.height) > 0) {
@@ -535,7 +536,8 @@ function copyNode(source, context, insideMath = false, insideCitation = false) {
 	}
 	const math = insideMath || source.matches("math,.katex,.katex-display");
 	const citation = insideCitation || source.matches(CITATION_PILL);
-	if (source.getAttribute("aria-hidden") == "true" && !math &&
+	// ChatGPT marks visible decorative dividers as hidden from screen readers.
+	if (source.getAttribute("aria-hidden") == "true" && !math && !source.matches(DIVIDER) &&
 		!source.matches(STATIC_BUTTON_CONTENT) && !source.querySelector(STATIC_BUTTON_CONTENT) && !context.visualParents.has(source)) {
 		return;
 	}
