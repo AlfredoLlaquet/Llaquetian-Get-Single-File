@@ -1,0 +1,75 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Illustrated replies</title>
+<style>
+	body { margin: 0; background: white }
+	main { height: 480px; overflow: auto }
+	[data-d-component="image"] { position: relative; min-height: 80px }
+	[data-d-image-loading] { position: absolute; inset: 0; background: white; display: none }
+	[data-d-image-loading] > div { height: 100%; width: 100% }
+	section { padding: 8px 16px }
+	p { margin: 4px 0 }
+	.picture { display: grid; width: max-content; max-width: 100%; overflow: hidden }
+	.picture img { display: block; max-width: 100%; height: auto }
+	.caption { opacity: .6 }
+</style>
+<main></main>
+<script>
+	async function buildConversation() {
+		const viewport = document.querySelector("main");
+		const expectedPictures = [];
+		const missing = new URLSearchParams(location.search).get("layout") === "reply-images-unavailable";
+		for (let number = 1; number <= (missing ? 3 : 30); number++) {
+			for (const role of ["user", "assistant"]) {
+				const turn = document.createElement("section");
+				turn.dataset.testid = "conversation-turn-" + (viewport.children.length + 1);
+				turn.dataset.turn = role;
+				turn.innerHTML = '<div data-message-author-role="' + role + '" data-message-id="' + role + number + '"><div data-response-body></div></div>';
+				const body = turn.querySelector("[data-response-body]");
+				body.textContent = role === "user" ? "Show illustration " + number : "";
+				viewport.append(turn);
+				if (role === "user") continue;
+				const canvas = document.createElement("canvas");
+				canvas.width = 240;
+				canvas.height = 80;
+				const paint = canvas.getContext("2d");
+				// The fourth swatch is clear. The archive should show the paper through it.
+				for (const [column, color] of ["rgb(" + (20 + number) + ",25,61)", "#ffd577", "#97d4d6"].entries()) {
+					paint.fillStyle = color;
+					paint.fillRect(column * 60, 0, 60, 80);
+				}
+				const data = canvas.toDataURL();
+				expectedPictures.push(data);
+				body.innerHTML = '<p>Before ' + number + '</p><div data-d-component="image" class="picture"><img alt="Illustration ' + number +
+					'" draggable="false" referrerpolicy="no-referrer"><div data-d-image-loading><div data-d-component="loading-block"></div></div></div><p class="caption">After ' + number + '</p>';
+				const picture = body.querySelector("img");
+				const url = number % 2 ? data : URL.createObjectURL(await (await fetch(data)).blob());
+				if (number === 28) {
+					const observer = new IntersectionObserver(entries => {
+						if (!entries.some(entry => entry.intersectionRatio >= .8)) return;
+						observer.disconnect();
+						setTimeout(() => { picture.src = url; picture.setAttribute("data-loaded", ""); }, 1400);
+					}, { root: viewport, threshold: .8 });
+					observer.observe(picture.parentElement);
+				} else if (!missing || number !== 2) {
+					picture.src = url;
+					picture.setAttribute("data-loaded", "");
+				}
+				if (number === 2) picture.nextElementSibling.style.display = "block";
+				// Keep the preview at the start or partway through its reveal even after its PNG has decoded.
+				picture.style.opacity = number <= 8 ? 0 : number <= 19 ? (number - 8) / 12 : 1;
+				if (number === 1) {
+					const controls = document.createElement("div");
+					controls.innerHTML = '<div class="picture"><img alt="" width="12" draggable="false" referrerpolicy="no-referrer" style="opacity:.25"></div>' +
+						'<img alt="Translucent watermark" style="opacity:.4"><div data-testid="webpage-citation-pill"><div class="picture"><img alt="Citation logo" draggable="false" referrerpolicy="no-referrer" style="opacity:.5"></div></div>';
+					for (const image of controls.querySelectorAll("img")) image.src = data;
+					body.append(controls);
+				}
+			}
+		}
+		await Promise.all(Array.from(document.querySelectorAll("img[src]"), image => image.decode()));
+		viewport.scrollTop = viewport.scrollHeight;
+		window.expectedPictures = expectedPictures;
+	}
+	buildConversation();
+</script>

@@ -4,7 +4,7 @@
 
 import { blobDataURL, copyUserAttachments, readImage } from "./chatgpt-attachments.js";
 
-import { generatedImageStatus, generatedImageTile } from "./chatgpt-generated-images.js";
+import { generatedImageStatus, generatedImageTile, REPLY_IMAGE_COMPONENT, REPLY_IMAGE_COVER } from "./chatgpt-generated-images.js";
 import { nativeVisualization, visualizationMarker } from "./chatgpt-visualizations.js";
 
 async function inlineBlob(url, doc, image, signal) {
@@ -34,7 +34,7 @@ async function inlineBlob(url, doc, image, signal) {
 const MEDIA = "img[src],picture img,video,audio,math,svg,canvas";
 const DISCARD = [
 	"script", "style", "link", "meta", "base", "template", "noscript", "object", "embed", "iframe", "frame",
-	"input", "select", "textarea", "nav", "dialog", "[role='dialog']", "[role='navigation']", "animate", "set", "animateMotion", "animateTransform",
+	REPLY_IMAGE_COVER, "input", "select", "textarea", "nav", "dialog", "[role='dialog']", "[role='navigation']", "animate", "set", "animateMotion", "animateTransform",
 	"[hidden]", "[inert]", "[role='toolbar']", "[role='progressbar']", "[role='status']", "[role='menu']",
 	"[data-message-content-controls]", "[data-message-attribution]", ":is(h1,h2,h3,h4,h5,h6)[data-conversation-role]",
 	".sr-only:not(.katex-mathml)", "[data-testid$='turn-action-button']", "[data-testid='collapsible-user-message-toggle']"
@@ -360,6 +360,10 @@ function appearance(source, target, context, math, citation) {
 	}
 	if (source.matches("img,video,canvas,svg")) {
 		addProperties(properties, style, DIMENSIONS);
+		if (source.localName == "img" && source.parentElement?.matches(REPLY_IMAGE_COMPONENT)) {
+			// Only this image layer fades in as ChatGPT scrolls. Its PNG already contains the artist's colors and transparency.
+			properties.set("opacity", "1");
+		}
 		if (source.matches("img,video,canvas") && parseFloat(style.width) > 0 && parseFloat(style.height) > 0) {
 			// Preserve the observed shape even when a percentage maximum shrinks the offline illustration.
 			properties.set("aspect-ratio", parseFloat(style.width) + " / " + parseFloat(style.height));
@@ -536,6 +540,13 @@ function copyNode(source, context, insideMath = false, insideCitation = false) {
 			target.append(copy);
 		}
 	}
+	if (source.matches(REPLY_IMAGE_COMPONENT) && !target.querySelector("img[src]") && !target.textContent.trim()) {
+		const label = source.querySelector(":scope > img")?.alt;
+		target.textContent = label ? label + " (picture unavailable)" : "Picture unavailable";
+		context.missingReplyPictures++;
+		// A later copy with the actual picture must be able to replace this temporary label.
+		context.statusLength += target.textContent.length;
+	}
 	if (source.localName == "canvas") {
 		try {
 			const image = archive.createElement("img");
@@ -635,7 +646,7 @@ function positionProjectedStills(context) {
 export async function snapshot(entry, archive, blobs, signal, previous, visualMarks, projections = new Map()) {
 	const state = ARCHIVES.get(archive);
 	const context = { archive, state, blobs, signal, turn: entry.node, win: state.doc.defaultView, styles: new WeakMap(), tableStyles: new WeakMap(),
-		images: [], omitted: new Set(), missingAttachments: 0, pendingAttachments: 0, removedImages: 0, statusLength: 0, visualMarks, visualParents: new Set(),
+		images: [], omitted: new Set(), missingReplyPictures: 0, missingAttachments: 0, pendingAttachments: 0, removedImages: 0, statusLength: 0, visualMarks, visualParents: new Set(),
 		projections, projectedMarkers: new Map() };
 	for (const node of visualMarks.keys()) {
 		for (let parent = node.parentElement; parent && parent != entry.node; parent = parent.parentElement) {
@@ -670,5 +681,5 @@ export async function snapshot(entry, archive, blobs, signal, previous, visualMa
 	positionProjectedStills(context);
 	await Promise.all(context.images);
 	const mediaCount = article.querySelectorAll(MEDIA).length;
-	return { article, textLength, mediaCount, removedImages: context.removedImages, attachments: uploads, missingAttachments: context.missingAttachments, pendingAttachments: context.pendingAttachments };
+	return { article, textLength, mediaCount, missingReplyPictures: context.missingReplyPictures, removedImages: context.removedImages, attachments: uploads, missingAttachments: context.missingAttachments, pendingAttachments: context.pendingAttachments };
 }

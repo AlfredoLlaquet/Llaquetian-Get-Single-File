@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // A deleted image is a finished part of the transcript. Preserve the site's
 // label without asking SingleFile to download an image that no longer exists.
+// ChatGPT puts the actual reply picture and its temporary loading cover in separate children.
+export const REPLY_IMAGE_COMPONENT = "[data-d-component='image']";
+export const REPLY_IMAGE_COVER = REPLY_IMAGE_COMPONENT + " > [data-d-image-loading]";
 const GALLERY = "[data-testid='generated-image-gallery'],[data-generated-image],[data-generated-image-thumbnail],[data-testid*='imagegen' i]";
 const REMOVED = "[data-image-status='deleted'],[data-image-status='unavailable'],[data-state='deleted'],[data-testid='deleted-image'],[data-testid='image-deleted'],[data-testid='image-unavailable'],[data-image-deleted='true']";
 const STATUS = "img,[role='img'],[role='status'],[role='alert'],button[disabled],[aria-disabled='true']";
@@ -33,19 +36,26 @@ export function generatedImageStatus(source) {
 	}
 }
 
-export function generatedMediaLoading(node, top, bottom) {
+export function replyMediaLoading(node, top, bottom) {
 	let visible;
-	for (const image of node.querySelectorAll("img,[data-markdown-media-loading='true']," + REMOVED + ",[role='img'],[role='status']")) {
-		if (!generatedImageTile(image) && !image.hasAttribute("data-markdown-media-loading") && !image.matches(REMOVED)) {
+	for (const element of node.querySelectorAll(REPLY_IMAGE_COMPONENT + ",img,[data-markdown-media-loading='true']," + REMOVED + ",[role='img'],[role='status']")) {
+		const picture = element.matches(REPLY_IMAGE_COMPONENT);
+		if (!picture && !generatedImageTile(element) && !element.hasAttribute("data-markdown-media-loading") && !element.matches(REMOVED)) {
 			continue;
 		}
-		const rect = image.getBoundingClientRect();
-		if (rect.height && rect.bottom > top && rect.top < bottom) {
-			visible = true;
-			if ((image.hasAttribute("data-markdown-media-loading") || image.localName == "img" &&
-				(!image.complete || !image.currentSrc && !image.getAttribute("src"))) && !generatedImageStatus(image)) {
+		const rect = element.getBoundingClientRect();
+		if (!rect.height || rect.bottom <= top || rect.top >= bottom) {
+			continue;
+		}
+		visible = true;
+		if (picture) {
+			const image = element.querySelector(":scope > img");
+			if (!image?.naturalWidth && !(image && generatedImageStatus(image))) {
 				return true;
 			}
+		} else if ((element.hasAttribute("data-markdown-media-loading") || element.localName == "img" &&
+			(!element.complete || !element.currentSrc && !element.getAttribute("src"))) && !generatedImageStatus(element)) {
+			return true;
 		}
 	}
 	return visible ? false : undefined;

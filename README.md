@@ -20,7 +20,7 @@ You’ll find **Llaquetian Get Single File** in Firefox’s **Extensions** menu.
 
 If you previously assigned your own shortcut to **Save the selected tabs or their selected contents**, Firefox keeps that choice when you update.
 
-[firefox-download]: https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Firefox-1.44.1.4.zip
+[firefox-download]: https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Firefox-1.44.1.5.zip
 
 ## Save a conversation
 
@@ -41,7 +41,7 @@ The saved file shows the pictures you attached directly above your message, in t
 
 The archive follows the reply branch you have open. A different regenerated reply can be saved by selecting that branch and saving again. The conversation sidebar and unsent drafts are excluded. Opening a linked file or an interactive tool may still require the original website.
 
-When a reply contains a graphic, the extension holds it in view and reads the artwork from the frame that draws it. This keeps a faded preview cover out of the saved picture. The picture sits between the same paragraphs in the offline file. The panel counts the graphics saved. If a drawing stays empty after a second visit, its place in the text is labeled and **Capture notes** records the omission. Deleted generated images keep their labels alongside the other pictures and text.
+ChatGPT fades some illustrations into view as you scroll. The extension saves the original picture at full color, including any transparency in the artwork. For an interactive graphic drawn in a frame, the extension holds the graphic in view and saves a still image. Both kinds of pictures keep their place between the paragraphs. The panel counts the interactive graphics saved. If a drawing stays empty after a second visit, its place in the text is labeled and **Capture notes** records the omission. If ChatGPT never supplies an illustration, the saved reply includes its description when available. Deleted generated images keep their labels alongside the other pictures and text.
 
 ## About the Author
 
@@ -105,7 +105,7 @@ The default destination is a local download. Existing SingleFile profiles can se
 
 ### Build, verification, and maintenance
 
-Fork version **1.44.1.4** incorporates [SingleFile 1.44.1](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.44.1) at revision `cd40101`, with **single-file-core 1.22.0**. Upstream removed the Firefox `contextualIdentities` permission, which could re-enable Container Tabs at startup. Auto-save lists open containers by their Firefox identifiers and retains previously checked containers. SingleFile’s tab menu can also save several pages in a self-extracting archive or add pages to an archive in progress. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The npm version is `1.44.1-llaquetian.4`. Firefox loads the checked-in runtime from `lib/`.
+Fork version **1.44.1.5** incorporates [SingleFile 1.44.1](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.44.1) at revision `cd40101`, with **single-file-core 1.22.0**. Upstream removed the Firefox `contextualIdentities` permission, which could re-enable Container Tabs at startup. Auto-save lists open containers by their Firefox identifiers and retains previously checked containers. SingleFile’s tab menu can also save several pages in a self-extracting archive or add pages to an archive in progress. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The npm version is `1.44.1-llaquetian.5`. Firefox loads the checked-in runtime from `lib/`.
 
 This distribution is unsigned. A persistent installation in standard Firefox requires a Mozilla-signed build of this fork. [Mozilla's installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/).
 
@@ -115,7 +115,7 @@ The GitHub project ZIP includes the built extension inside a top-level folder. A
 
 #### Building from source
 
-The corresponding source ZIP includes the capture engine, build scripts, dependency lockfile, tests, and license notices. [Download the corresponding source](https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Source-1.44.1.4.zip).
+The corresponding source ZIP includes the capture engine, build scripts, dependency lockfile, tests, and license notices. [Download the corresponding source](https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Source-1.44.1.5.zip).
 
 For a development build, use Node.js 26 with npm, Bash, and the `zip` command. Run the following in the repository root.
 
@@ -135,6 +135,10 @@ The end-to-end tests drive Firefox's actual toolbar and open the downloaded HTML
 python3 test/firefox-chatgpt.py singlefile-extension-firefox.zip
 python3 test/firefox-chatgpt-appearance.py singlefile-extension-firefox.zip
 ```
+
+#### Version 1.44.1.5
+
+In a Firefox 160 test with 30 illustrations, version 1.44.1.4 saved every PNG but displayed eight pictures as blank and eleven as faded. The HTML had preserved each picture’s opacity at the instant ChatGPT was revealing it. With 1.44.1.5, all 30 displayed at their original colors offline. The test also checks transparency inside the artwork and the appearance of captions and citation icons. [Test details](BETTER_AGENTS.md#reply-image-verification-for-version-14415-december-8-2026).
 
 #### Version 1.44.1.4
 

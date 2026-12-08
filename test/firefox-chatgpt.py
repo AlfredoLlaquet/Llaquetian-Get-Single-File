@@ -11,6 +11,7 @@ images, lazy-visuals-30 for 30 late-mounted graphics, and portal-visuals for the
 retained sandbox and hidden pending markers. Use graphic-colors to compare the live
 and archived colors of fading and deliberately translucent charts. Use renderer-content
 for permanently covered and empty charts or renderer-many for 30 mixed covered and late charts. Each reopens the archive offline.
+Use reply-images to check 30 ready PNG illustrations whose previews have different opacity.
 All chat text is synthetic.
 Use shortcut-window and shortcut-selection to press the fork's default Ctrl+Alt+E.
 """
@@ -57,6 +58,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
                 fixture = FIXTURE.with_name("chatgpt-lazy-visuals.html")
             elif layout in ("renderer-content", "renderer-many"):
                 fixture = FIXTURE.with_name("chatgpt-renderer-content.html")
+            elif layout in ("reply-images", "reply-images-unavailable"):
+                fixture = FIXTURE.with_name("chatgpt-reply-images.html")
             elif layout == "graphic-colors":
                 fixture = FIXTURE.with_name("chatgpt-graphic-colors.html")
             mime, data = "text/html; charset=utf-8", fixture.read_bytes()
@@ -665,6 +668,53 @@ def run_graphic_colors(driver, extension_id, origin, downloads):
             driver.execute_script("Services.io.offline = false")
 
 
+def run_reply_images(driver, extension_id, origin, downloads, mode):
+    missing = mode == "reply-images-unavailable"
+    driver.get(origin + CHAT + "?layout=" + mode)
+    expected = WebDriverWait(driver, 30).until(lambda d: d.execute_script("return window.expectedPictures"))
+    before = set(downloads.glob("*.html"))
+    click_toolbar(driver, extension_id)
+    archive = wait_for_file(driver, downloads, before, WebDriverWait(driver, 180), mode)
+    with driver.context("chrome"):
+        driver.execute_script("Services.io.offline = true")
+    try:
+        driver.get(archive.as_uri())
+        rows = driver.find_elements(By.CSS_SELECTOR, "article[data-message-author-role='assistant']")
+        assert len(rows) == len(expected) == (3 if missing else 30)
+        differences = []
+        for number, (row, data) in enumerate(zip(rows, expected), 1):
+            if missing and number == 2:
+                assert "Illustration 2 (picture unavailable)" in row.text
+                assert "Before 2" in row.text and "After 2" in row.text
+                continue
+            picture = row.find_element(By.CSS_SELECTOR, f'img[alt="Illustration {number}"]')
+            assert picture.get_dom_attribute("src") == data, f"PNG bytes differ for illustration {number}"
+            assert f"Before {number}" in row.text and f"After {number}" in row.text
+            assert driver.execute_script("""
+                const [row, picture] = arguments, [before, after] = row.querySelectorAll("p");
+                return before.getBoundingClientRect().bottom <= picture.getBoundingClientRect().top + 1 &&
+                    picture.getBoundingClientRect().bottom <= after.getBoundingClientRect().top + 1 &&
+                    getComputedStyle(after).opacity === "0.6";
+            """, row, picture), number
+            colors = swatches(driver, picture)
+            if colors != [[20 + number, 25, 61], [255, 213, 119], [151, 212, 214], [255, 255, 255]]:
+                differences.append((number, colors))
+        for alt, alpha in [("", "0.25"), ("Translucent watermark", "0.4"), ("Citation logo", "0.5")]:
+            control = rows[0].find_element(By.CSS_SELECTOR, f'img[alt="{alt}"]')
+            assert driver.execute_script("return getComputedStyle(arguments[0]).opacity", control) == alpha, alt
+        assert not differences, f"{len(differences)} faded or blank illustrations: {differences}"
+        notes = driver.find_elements(By.CSS_SELECTOR, "footer[data-capture-warnings]")
+        if missing:
+            assert notes and "pictures in replies were unavailable" in notes[0].text
+            print("PASS reply-images-unavailable: the missing picture is labeled between two complete illustrations", flush=True)
+        else:
+            assert not notes
+            print("PASS reply-images: all 30 PNGs byte-identical, 120 offline color samples, captions and controls preserved", flush=True)
+    finally:
+        with driver.context("chrome"):
+            driver.execute_script("Services.io.offline = false")
+
+
 def run_renderer_content(driver, extension_id, origin, downloads, mode):
     many = mode == "renderer-many"
     driver.get(origin + CHAT + "?layout=" + mode)
@@ -751,6 +801,8 @@ def run_standard_save(driver, extension_id, origin, downloads, mode):
 
 
 def run_case(driver, extension_id, origin, downloads, mode):
+    if mode in ("reply-images", "reply-images-unavailable"):
+        return run_reply_images(driver, extension_id, origin, downloads, mode)
     if mode in ("renderer-content", "renderer-many"):
         return run_renderer_content(driver, extension_id, origin, downloads, mode)
     if mode == "graphic-colors":
@@ -836,7 +888,7 @@ def main():
     package = Path(sys.argv[1]).resolve(strict=True)
     modes = sys.argv[2:] or ["window", "shells", "hydrate", "reverse", "transcript", "long", "window-500", "reverse-500",
                             "gap", "empty", "busy", "incomplete", "completing", "anonymous", "tool", "accessories", "stream", "stream-late",
-                            "disclosure", "attachments", "visuals", "missing-visual", "lazy-visuals-30", "portal-visuals", "graphic-colors", "renderer-content", "renderer-many", "deleted-images", "mixed", "no-messages", "cancel", "navigate", "navigate-late", "branch", "ordinary", "selection", "frame",
+                            "disclosure", "attachments", "visuals", "missing-visual", "lazy-visuals-30", "portal-visuals", "graphic-colors", "reply-images", "reply-images-unavailable", "renderer-content", "renderer-many", "deleted-images", "mixed", "no-messages", "cancel", "navigate", "navigate-late", "branch", "ordinary", "selection", "frame",
                             "shortcut-window", "shortcut-selection"]
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)

@@ -5,7 +5,7 @@
 import { newArchive, snapshot } from "./chatgpt-appearance.js";
 
 import { conversationVisualizations } from "./chatgpt-visualizations.js";
-import { generatedMediaLoading } from "./chatgpt-generated-images.js";
+import { replyMediaLoading } from "./chatgpt-generated-images.js";
 
 const TIMELINE = "[data-app-action-timeline-scroll]";
 const UNITS = [
@@ -555,7 +555,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 	const origin = initialEntries.find(entry => entry.key);
 	const records = new Map(), blobs = new Map(), scanned = new WeakMap();
 	const pending = new Map(), reservedShells = new Map(), furniture = new Set(), ordinals = new Set();
-	const waitingForUploads = new Map(), delayedGeneratedImages = new Set();
+	const waitingForUploads = new Map(), delayedReplyImages = new Set();
 	let sawPermanentEmpty = false;
 	const archive = newArchive(doc, first);
 	const visuals = conversationVisualizations(doc, captureRegion, now, signal, captureSurface);
@@ -746,9 +746,9 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 						sequence.push(key);
 					}
 				}
-				const loadingImage = entry.onScreen && waitForMessages ? generatedMediaLoading(node, view.top, view.top + view.size) : undefined;
+				const loadingImage = entry.onScreen && waitForMessages ? replyMediaLoading(node, view.top, view.top + view.size) : undefined;
 				if (loadingImage === false) {
-					delayedGeneratedImages.delete(key);
+					delayedReplyImages.delete(key);
 				}
 				if ((record?.pendingAttachments || loadingImage) && entry.onScreen && waitForMessages) {
 					if (!waitingForUploads.has(key)) {
@@ -757,8 +757,8 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 					if (now() - waitingForUploads.get(key) < READY_WAIT) {
 						waiting = true;
 					} else if (loadingImage) {
-						delayedGeneratedImages.add(key);
-						announce("generated-image-loading", "A generated image is still loading. Capture is continuing with the rest of the conversation.");
+						delayedReplyImages.add(key);
+						announce("reply-image-loading", "A picture in a reply is still loading. The extension is saving the rest of the conversation.");
 					} else {
 						announce("image-loading", "An attached image could not be opened. Capture is continuing with the rest of the conversation.");
 					}
@@ -984,10 +984,10 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 		if (initialEntries.some(entry => entry.key && !records.has(entry.key) && !pending.has(entry.key) && !furniture.has(entry.key))) {
 			warn("initial", "Some messages visible before scrolling could not be collected.");
 		}
-		if (delayedGeneratedImages.size) {
-			warn("generated-images", "Some generated images were still loading when their messages left the screen. The archive keeps the available content.");
-		}
 		const ordered = orderedMessages(records, ordinals, warn);
+		if (delayedReplyImages.size || ordered.some(record => record.missingReplyPictures)) {
+			warn("reply-images", "Some pictures in replies were unavailable when the extension saved this conversation.");
+		}
 		const unavailableImages = ordered.reduce((count, record) => count + (record.missingAttachments || 0), 0);
 		if (unavailableImages) {
 			warn("images", unavailableImages + " attached image" + (unavailableImages == 1 ? " could" : "s could") +

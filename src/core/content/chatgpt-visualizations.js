@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // A ChatGPT visualization can live in an opaque sandbox, or be painted into a
 // canvas without a DOM mutation. Read its visible pixels before scrolling away.
+import { REPLY_IMAGE_COMPONENT } from "./chatgpt-generated-images.js";
+
 const ANCHOR = "[data-visualization-frame-anchor]";
 const CHART = "[data-w-component='chart'],[data-d-component='chart'],[data-w-component='pie-chart'],[data-d-component='pie-chart']";
 const HOST = [
@@ -15,7 +17,7 @@ const SKELETON = ".loading-shimmer-mask,.animate-pulse,[class*='skeleton' i]";
 const BLOCK = [HOST, GROUP, SKELETON, "iframe", "canvas", STATUS, "[role='img'][aria-label]", "figure", RESERVED].join(",");
 const UI = "nav,aside,form,dialog,[hidden],[inert],[role='toolbar'],[data-message-content-controls],[data-message-attribution]";
 const AUTHORED = "[data-assistant-markdown],[data-response-body],[data-markdown-text-style],.markdown";
-const IMAGE_TILE = "[data-testid='generated-image-gallery'],[data-generated-image],[data-generated-image-thumbnail],[data-testid*='imagegen' i]";
+const IMAGE_TILE = REPLY_IMAGE_COMPONENT + ",[data-testid='generated-image-gallery'],[data-generated-image],[data-generated-image-thumbnail],[data-testid*='imagegen' i]";
 const SPINNER = "[aria-busy='true'],[data-internal-render-app-block-state='pending'],[data-state='loading'],.animate-spin,.animate-pulse,.loading-shimmer-mask,[data-d-component='loading-block'],[class*='skeleton' i]";
 const FAILED = "[data-internal-render-app-block-state='failed'],[data-app-block-ready-timeout='true'],[data-dil-render-failed]";
 const VISUAL_LABEL = /visualiz|diagram|chart|gr[aá]fic|graphique/i;
