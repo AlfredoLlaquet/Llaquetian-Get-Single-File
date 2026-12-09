@@ -7,7 +7,7 @@ import { blobDataURL, copyUserAttachments, readImage } from "./chatgpt-attachmen
 import { generatedImageStatus, generatedImageTile, REPLY_IMAGE_COMPONENT, REPLY_IMAGE_COVER } from "./chatgpt-generated-images.js";
 import { nativeVisualization, visualizationMarker } from "./chatgpt-visualizations.js";
 
-async function inlineBlob(url, doc, image, signal) {
+async function inlineBlob(url, doc, image, signal, mediaError) {
 	try {
 		const deadline = doc.defaultView.AbortSignal.timeout(8000);
 		const response = await doc.defaultView.fetch(url, { signal: signal ? doc.defaultView.AbortSignal.any([signal, deadline]) : deadline });
@@ -15,8 +15,9 @@ async function inlineBlob(url, doc, image, signal) {
 			throw new Error("Image is unavailable");
 		}
 		return await blobDataURL(await response.blob(), doc.defaultView);
-	} catch {
+	} catch (error) {
 		signal?.throwIfAborted();
+		await mediaError?.("Firefox could not read a temporary image URL. The extension will try its displayed pixels.", url, error);
 		// In Firefox a content script can sometimes draw a same-origin image even when it cannot read its blob.
 		const canvas = doc.createElement("canvas");
 		canvas.width = image.naturalWidth;
@@ -25,7 +26,9 @@ async function inlineBlob(url, doc, image, signal) {
 			try {
 				canvas.getContext("2d").drawImage(image, 0, 0);
 				return canvas.toDataURL();
-			} catch { /* SingleFile can still try to resolve the original URL. */ }
+			} catch (error) {
+				await mediaError?.("Firefox could not copy the displayed pixels from a temporary image.", url, error);
+			}
 		}
 		return url;
 	}
@@ -590,7 +593,11 @@ function copyNode(source, context, insideMath = false, insideCitation = false) {
 			image.src = source.toDataURL();
 			appearance(source, image, context, math, citation);
 			return image;
-		} catch { /* Keep any fallback text. */ }
+		} catch (error) {
+			if (context.mediaError) {
+				images.push(context.mediaError("Firefox could not copy a canvas drawing.", source.outerHTML, error));
+			}
+		}
 	}
 	if (source.localName == "img") {
 		const src = source.currentSrc || source.getAttribute("data-src") || source.getAttribute("src");
@@ -600,7 +607,7 @@ function copyNode(source, context, insideMath = false, insideCitation = false) {
 			target.removeAttribute("loading");
 			if (url.startsWith("blob:")) {
 				if (!blobs.has(url)) {
-					blobs.set(url, inlineBlob(url, state.doc, source, signal));
+					blobs.set(url, inlineBlob(url, state.doc, source, signal, context.mediaError));
 				}
 				images.push(blobs.get(url).then(data => target.setAttribute("src", data)));
 			} else if (generatedImageTile(source) && !url.startsWith("data:")) {
@@ -679,10 +686,10 @@ function positionProjectedStills(context) {
 	}
 }
 
-export async function snapshot(entry, archive, blobs, signal, previous, visualMarks, projections = new Map()) {
+export async function snapshot(entry, archive, blobs, signal, previous, visualMarks, projections = new Map(), mediaError) {
 	const state = ARCHIVES.get(archive);
 	const context = { archive, state, blobs, signal, turn: entry.node, win: state.doc.defaultView, styles: new WeakMap(), tableStyles: new WeakMap(),
-		images: [], omitted: new Set(), missingReplyPictures: 0, missingAttachments: 0, pendingAttachments: 0, removedImages: 0, statusLength: 0, visualMarks, visualParents: new Set(),
+		mediaError, images: [], omitted: new Set(), missingReplyPictures: 0, missingAttachments: 0, pendingAttachments: 0, removedImages: 0, statusLength: 0, visualMarks, visualParents: new Set(),
 		projections, projectedMarkers: new Map() };
 	for (const node of visualMarks.keys()) {
 		for (let parent = node.parentElement; parent && parent != entry.node; parent = parent.parentElement) {

@@ -1,4 +1,4 @@
-In this file, the agents must maintain the change history, record the decisions made, keep an up-to-date map of all repository files explaining their purpose, explain the directives to be followed, and document how new decisions translate into new or updated directives and files. This documentation file can grow as much as convenience requires.
+In this file, the assistant must maintain the change history, record the decisions made, keep an up-to-date map of all repository files explaining their purpose, explain the directives to be followed, and document how new decisions translate into new or updated directives and files. This documentation file can grow as much as convenience requires.
 
 # Llaquetian Get Single File maintenance guide
 
@@ -61,6 +61,12 @@ Wait for whole-graphic fades and check the raster for actual paint. Keep a usabl
 
 Recognize generated-image tombstones at the tile or status level. Keep the site’s label in that position, and keep sibling images, captions, and later turns independently. Recheck a mounted row on both image load and image error. Read available generated image bytes while the URL is still valid. A persistent media failure should reach the capture notes when it affects the saved file.
 
+### Debug captures
+
+The page menu command opts a single save into diagnostic pauses. Request Firefox's optional clipboard permission directly in the menu click. Keep the report, earlier message HTML and scroll history in memory for that save. At a failure, take a synchronous copy before retrying, reordering messages, showing the pause panel or restoring the reader's scroll position. Record individual pictures, widgets or messages, even when the ordinary archive combines their warnings. A later change during a pause belongs in a dated observation alongside the frozen report. Ordinary saves continue automatically.
+
+The report includes the live document, separate readable frame documents and open shadow roots, archived message HTML, neighboring message identifiers, progress, and details of the particular failure. Firefox can restrict a frame or remove a message before it is read. Identify inaccessible content in the report. Reports go only to the local clipboard or a selectable local field. Keep diagnostics out of archives, synchronized preferences and background task storage. The reader chooses what to paste. When a content script cannot start, the background opens a local extension tab with the failure and the HTML Firefox permits it to read.
+
 ## Decisions and change history
 
 | Date | Decision and reason | Effect on files and maintenance |
@@ -91,6 +97,7 @@ Recognize generated-image tombstones at the tile or status level. Keep the site�
 | 2026-12-08 | An offline conversation contained all 30 original PNGs, but Firefox displayed eight as completely transparent and eleven as partly transparent. ChatGPT’s live markup identified the picture and its loading cover as separate elements. | Version `1.44.1.5` copies the original image with the reveal complete, omits its loading cover and labels illustrations for which ChatGPT never supplies a source. Tests compare the displayed colors and the original PNG bytes after a toolbar save. |
 | 2026-12-08 | In a language chart with 12 rows, the saved HTML contained each blue rectangle and each percentage, but every rectangle had zero height. The public shared page also assigned bar and label widths through CSS custom properties. On a narrower screen, the saved message’s fixed grid column clipped the longest bars. | Version `1.44.1.6` retains the dimensions of chart elements, keeps percentage widths responsive and lets ordinary message text wrap. The message column can resize and the spacing before each value is preserved. The Firefox test checks actual painted bars at two window widths. |
 | 2026-12-08 | The saved conversation painted a one-pixel section divider as a 17-pixel gray band. | Version `1.44.1.7` copies the computed CSS `background-clip` property along with the background color and padding. The archive also retains visible decorative dividers that ChatGPT hides from screen readers. |
+| 2026-12-09 | Prepared 1.44.1.8 to diagnose capture failures in conversations that Alfredo cannot share. | The right-click command pauses at individual capture problems and preserves the live evidence and earlier message history. Permission refusal leaves the reader a manual copy control. |
 
 For changes predating the fork, the upstream commit above and its ancestors contain the original file-level history.
 
@@ -105,6 +112,15 @@ For changes predating the fork, the upstream commit above and its ancestors cont
 | `python3 test/firefox-chatgpt-appearance.py ./singlefile-extension-firefox.zip` | Compares the live conversation with the reopened offline archive in Firefox using the same browser and window size. |
 
 On the downloaded HTML, check the first and last messages, a message from the middle, order, repeated wording from distinct messages, and the rendering of rich content. Check that the open conversation returns to its reading position after the capture.
+
+### Debug mode checkpoint, December 9, 2026
+
+One agent implemented the one-save Firefox right-click command, permission handling, local clipboard and manual fallback, synchronous live HTML and frame/shadow snapshots, per-message history, media timing, ordering and identity evidence, pause/continue/cancel, and startup and download diagnostics. The relevant code and Firefox test are in the file map below. Version 1.44.1.8 is **under test**. The public downloads and checked-in runtime still serve 1.44.1.7. Build the runtime before testing the source checkpoint.
+
+- Firefox 160 passed the real menu, denied and granted clipboard access, two pictures in one reply, copying a late change while retaining the first snapshot, an identifier mismatch, a partial offline archive, and a disjoint-window ordering case on the first build. All 37 Node tests passed. Ordinary Firefox saves passed for a virtualized chat, a bar chart, 30 byte-identical reply images and an unavailable picture. Light and dark appearance checks passed at two widths.
+- The next build added resource-error stops, simultaneous incident queuing, and reporting when an issue recurs. The expanded Firefox test copied a report containing over 1 MiB. The extra stop after stop 4 was a real HTTP 404 for the fixture’s favicon. The test server now supplies that icon. The reserved-space, failed-resource and startup fallback cases later in this test still need verification. The interrupted 30-lazy-visualization run has no confirmed result.
+- The background download module contains inherited third-party client credentials. An automatic approval review rejected uploading that module. It is unchanged in this checkpoint. The new download hooks live in the background message dispatcher, UI error handler and foreground transfer code. Retest these hooks. Publishing new compiled files and ZIPs that contain the inherited values requires explicit authorization.
+- Resume with Node 26 and Firefox 160 or newer. Run `./build-extension.sh --keyless`, `npm test`, `npx eslint .`, then `python3 test/firefox-chatgpt-debug.py singlefile-extension-firefox.zip`. Run the remaining Firefox regressions. Confirm cancellation releases the job and recopy preserves the first snapshot. After verification, update the README download URLs, rebuild both packages with that README, refresh both versioned and unversioned ZIP pairs, and verify the actual Firefox download and GitHub CI. Never link Alfredo to the source ZIP in a reply.
 
 ### Horizontal divider verification for version 1.44.1.7, December 8, 2026
 
@@ -285,6 +301,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `src/core/content/content-bootstrap.js` | Initializes per-tab state, handles autosave lifecycle and shortcuts, and recognizes saved pages. |
 | `src/core/content/content-frames.js` | Registers extension fetch support in page frames. Routes direct capture to the identified renderer on demand and reports fades for the tab fallback. |
 | `src/core/content/content.js` | Handles save and capture messages in the top-level tab, gathers capture input, calls SingleFile and handles progress or cancellation. |
+| `src/core/content/chatgpt-debug.js` | Freezes each diagnostic report, collects readable live documents, retains message and scroll evidence, and observes artwork during a pause. |
 | `src/core/content/chatgpt-conversation.js` | Recognizes conversation routes, tracks visible regions within replies, waits for pending widgets, revisits incomplete windows, samples final styles for completed graphics, and assembles messages and recovery notes in order. |
 | `src/core/content/chatgpt-appearance.js` | Copies the live message presentation, places uploads above their prompt and preserves the color of reply illustrations, the dimensions of chart bars, the painted thickness of dividers and the layout of surrounding text. |
 | `src/core/content/chatgpt-renderer.js` | Inspects a drawing document, identifies an active nested frame and rasterizes authored HTML, SVG, decoded images and canvas using the pinned modern-screenshot distribution. |
@@ -327,7 +344,8 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `src/ui/bg/ui-editor.js` | Operates the annotation editor toolbar, file handling and archive-page navigation. |
 | `src/ui/bg/ui-help.js` | Initializes localized help-page content. |
 | `src/ui/bg/ui-menus-editor.js` | Renders and edits the configurable context-menu layout. |
-| `src/ui/bg/ui-menus.js` | Builds live context menus and dispatches their actions. |
+| `src/ui/bg/chatgpt-debug-start.js`, `src/ui/pages/chatgpt-debug-start.html`, `src/ui/pages/chatgpt-debug-start.js` | Preserve startup or connection failures and display a local clipboard report when the tab cannot show its own controls. |
+| `src/ui/bg/ui-menus.js` | Builds live context menus, requests clipboard permission for a single debug save, and dispatches menu actions. |
 | `src/ui/bg/ui-options-editor.js` | Loads, validates and writes raw JSON configuration in the options editor. |
 | `src/ui/bg/ui-options-menus.js` | Displays the menu editor link and current menu configuration state in options. |
 | `src/ui/bg/ui-options.js` | Loads, displays and persists profiles, per-site rules and capture preferences. |
@@ -338,7 +356,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `src/ui/common/filename-replacement.js` | Filename-character replacement rules and formatting shared by UI previews and settings. |
 | `src/ui/common/menu-layout.js` | Default menu tree, entry creation and layout normalization. |
 | `src/ui/content/content-ui-editor-web.js` | Runs inside the editable document and implements annotations, highlighting, cuts, formatting and import. |
-| `src/ui/content/chatgpt-progress.js` | Shows progress, message count, saved and detected visualizations, and warnings. Handles pause, resume, cancel and dismissal of the summary even with the ordinary SingleFile log disabled. |
+| `src/ui/content/chatgpt-progress.js` | Shows progress, message count, saved and detected visualizations, and warnings. Shows diagnostic pauses, clipboard status and later changes to artwork. Handles pause, resume, cancel and dismissal of the summary even with the ordinary SingleFile log disabled. |
 | `src/ui/content/content-ui.js` | Builds save progress, cancellation, selection marking, prompts and stage logs on the live page. |
 | `src/ui/pages/archive.html`, `src/ui/pages/archive.css` | Archive manager markup and its presentation. |
 | `src/ui/pages/batch-save-urls.html`, `src/ui/pages/batch-save-urls.css` | Batch URL entry and queue interface and its presentation. |
@@ -448,6 +466,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `test/fixtures/chatgpt-renderer-content.html` | Supplies covered, late and empty drawings and a 30-chart variation with distinct colors. |
 | `test/fixtures/chatgpt-graphic-colors.html` | Supplies charts with full-graphic fades and deliberately translucent colors, including nested renderers and a separately positioned frame. |
 | `test/firefox-chatgpt.py` | Runs the packaged extension against isolated HTTPS conversation fixtures and checks keyboard and toolbar saves, message order, recovery, and the ownership, placement and offline display of uploads, generated images and inline graphics. Checks graphic placement and color after reopening the file offline, including all 30 late-mounted charts and separate checks of the embedded PNG and its displayed opacity. |
+| `test/firefox-chatgpt-debug.py` | Exercises the real Firefox context menu, clipboard permissions, evidence snapshots, cancellation, continuation and the offline result. |
 | `test/firefox-chatgpt-appearance.py` | Compares the chat's live appearance with the reopened offline archive, measures divider pixels in both themes and checks for unwanted interface elements. |
 | `test/domain-profile-menu.test.js` | Verifies that the selected profile shown in a context menu follows the active domain. |
 | `test/fetch-headers.test.js` | Checks parsing of response headers returned by the extension fetch transport. |

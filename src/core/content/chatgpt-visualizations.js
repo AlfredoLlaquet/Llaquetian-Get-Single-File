@@ -315,7 +315,7 @@ function nativeSurface(host) {
 	}
 }
 
-async function readArtwork(binding, captureSurface, signal, waitForOpacity) {
+async function readArtwork(binding, captureSurface, signal, waitForOpacity, onFailure) {
 	const { frame, surface, anchor } = binding;
 	const art = frame || nativeSurface(surface);
 	if (!art || frame && frame != surface || !captureSurface) {
@@ -329,7 +329,10 @@ async function readArtwork(binding, captureSurface, signal, waitForOpacity) {
 		const abort = () => reject(stop.reason);
 		stop.addEventListener("abort", abort, { once: true });
 		captureSurface(art, waitForOpacity).then(resolve, reject).finally(() => stop.removeEventListener("abort", abort));
-	}).catch(() => { signal?.throwIfAborted(); });
+	}).catch(async error => {
+		signal?.throwIfAborted();
+		await onFailure?.("Firefox could not read the drawing directly.", error);
+	});
 	if (!art.isConnected || !surface.contains(art) || source != art.getAttribute("src") || inline != art.getAttribute("srcdoc") ||
 		anchor && (!anchor.isConnected || !aligned(frame, anchor))) {
 		return { revealing: true };
@@ -564,7 +567,7 @@ function findSlot(node, turn, slots, candidates, used) {
 	return slot;
 }
 
-export function conversationVisualizations(doc, captureRegion, now, signal, captureSurface) {
+export function conversationVisualizations(doc, captureRegion, now, signal, captureSurface, debugStop) {
 	const messages = new Map(), win = doc.defaultView;
 	let detected = 0, captured = 0;
 	async function read(entry, view, collecting) {
@@ -615,11 +618,26 @@ export function conversationVisualizations(doc, captureRegion, now, signal, capt
 			const dimPreview = slot.recheckColor && slot.rendererDimAt !== undefined;
 			const budget = !slot.known ? 7500 : (slot.retry ? dimPreview : retained) ? RETAINED_WAIT : LOAD_WAIT;
 			const mayWait = now() - slot.started < budget;
+			const issue = debugStop && ((message, error) => debugStop("visualization", message, {
+				entry, watch: true, watchNode: () => surface.isConnected ? surface : entry.node,
+				occurrence: JSON.stringify([entry.key, slot.index, message, !!slot.retry]),
+				details: { graphicNumber: slot.index + 1, label: slot.label, reservedSpaceOnly: !slot.known, positionInReply: slot.offset,
+					waitedMilliseconds: now() - slot.started, waitingLimitMilliseconds: budget, visibleHeight: exposure, graphicHeight: box.height,
+					recoveryVisit: !!slot.retry, firefoxCapturedPixels: !!slot.png, previouslyDimmed: !!slot.recheckColor,
+					savedPicture: slot.png, placeholderHTML: node.outerHTML, surfaceHTML: surface.outerHTML,
+					exception: error && String(error), stack: error?.stack } }));
+			if (!mayWait && !slot.known) {
+				await issue?.("A possible visualization stayed blank until the extension finished waiting.");
+			}
 			if (slot.png && !mayWait) {
+				if (slot.recheckColor) {
+					await issue?.("The visualization was still dim when its second visit ended.");
+				}
 				slot.recheckColor = false;
 				continue;
 			}
 			if (host.matches(FAILED) || host.querySelector(FAILED)) {
+				await issue?.("ChatGPT marked this visualization as unavailable.");
 				slot.recheckColor = false;
 				unavailable ||= !!slot.known && !slot.png;
 				continue;
@@ -631,6 +649,9 @@ export function conversationVisualizations(doc, captureRegion, now, signal, capt
 				slot.readySince = undefined;
 				waiting ||= mayWait;
 				unavailable ||= !!slot.known && !mayWait;
+				if (!mayWait && slot.known) {
+					await issue?.("The visualization still showed its loading indicator when the wait ended.");
+				}
 				continue;
 			}
 			if (mayWait && (visualizationRevealing(surface) || anchor && visualizationRevealing(anchor))) {
@@ -656,6 +677,9 @@ export function conversationVisualizations(doc, captureRegion, now, signal, capt
 			}
 			if (!captureRegion) {
 				unavailable ||= !!slot.known && !nativeVisualization(node);
+				if (slot.known && !nativeVisualization(node)) {
+					await issue?.("Firefox had no way to copy this visualization.");
+				}
 				continue;
 			}
 			if (slot.surface?.deref() != surface || slot.readySince === undefined) {
@@ -676,12 +700,15 @@ export function conversationVisualizations(doc, captureRegion, now, signal, capt
 				// sample. Allow the same renderer startup interval from the first observed
 				// global opacity, regardless of how little conversation follows it.
 				const waitForOpacity = slot.retry && dimPreview && now() - slot.rendererDimAt < RETAINED_WAIT;
-				const result = await readArtwork(binding, captureSurface, signal, waitForOpacity) ||
+				const result = await readArtwork(binding, captureSurface, signal, waitForOpacity, issue) ||
 					!busy && await readPixels(binding, node, entry.node, view, slot, captureRegion, signal, mayWait);
 				if (result?.revealing) {
 					slot.probe = undefined;
 					waiting ||= mayWait;
 					unavailable ||= !mayWait;
+					if (!mayWait && slot.known) {
+						await issue?.("The visualization was still appearing when the wait ended.");
+					}
 					continue;
 				}
 				if (result?.covered) {
@@ -694,6 +721,9 @@ export function conversationVisualizations(doc, captureRegion, now, signal, capt
 					}
 					waiting ||= mayWait;
 					unavailable ||= !mayWait;
+					if (!mayWait && slot.known) {
+						await issue?.("Firefox had no usable drawing when the wait ended.");
+					}
 					continue;
 				}
 				const { region, data } = result;
@@ -758,8 +788,12 @@ export function conversationVisualizations(doc, captureRegion, now, signal, capt
 				}
 				waiting ||= mayWait;
 				unavailable ||= !mayWait && !painted;
-			} catch {
+				if (!mayWait && !painted && slot.known) {
+					await issue?.("The drawing area was still blank when the wait ended.");
+				}
+			} catch (error) {
 				signal?.throwIfAborted();
+				await issue?.("Firefox could not capture the visualization.", error);
 				waiting ||= mayWait;
 				unavailable ||= !mayWait;
 			}

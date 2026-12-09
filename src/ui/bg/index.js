@@ -26,7 +26,10 @@ import * as menus from "./ui-menus.js";
 import * as command from "./ui-commands.js";
 import { sendMessage } from "./../../core/bg/tabs-util.js";
 
+const downloadReports = new Map();
+
 export {
+	waitForDebugDownload,
 	onMessage,
 	refreshTab,
 	onForbiddenDomain,
@@ -68,15 +71,23 @@ function onStart(tabId, step, autoSave) {
 	button.onStart(tabId, step, autoSave);
 }
 
-async function onError(tabId, message, link, stack) {
-	button.onError(tabId);
+async function waitForDebugDownload(tabId, download) {
+	const reports = [];
+	downloadReports.set(tabId, reports);
 	try {
-		if (message) {
-			await sendMessage(tabId, { method: "content.error", error: message.toString(), link, stack });
-		}
-		// eslint-disable-next-line no-unused-vars
-	} catch (error) {
-		// ignored
+		return await download();
+	} finally {
+		downloadReports.delete(tabId);
+		await Promise.all(reports);
+	}
+}
+
+function onError(tabId, message, link, stack) {
+	button.onError(tabId);
+	if (message) {
+		const displayed = sendMessage(tabId, { method: "content.error", error: message.toString(), link, stack }).catch(() => {});
+		downloadReports.get(tabId)?.push(displayed);
+		return displayed;
 	}
 }
 

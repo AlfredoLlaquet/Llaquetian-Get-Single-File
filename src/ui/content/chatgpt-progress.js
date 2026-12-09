@@ -19,10 +19,10 @@ export function clearConversationSummary() {
 	summaryHost = undefined;
 }
 
-function createPanel(tagName) {
+function createPanel(tagName, mode = "open") {
 	const host = createElement(tagName, document.documentElement);
 	showInTopLayer(host);
-	const root = host.attachShadow({ mode: "open" });
+	const root = host.attachShadow({ mode });
 	const style = document.createElement("style");
 	style.textContent = `
 		aside { position: fixed; inset-block-start: 3.25rem; inset-inline-end: .75rem;
@@ -50,7 +50,7 @@ function makeButton(labelKey, action) {
 	return button;
 }
 
-export function startConversationProgress(signal, onCancel) {
+export function startConversationProgress(signal, onCancel, debugging = false) {
 	const { host, panel } = createPanel("singlefile-conversation-progress");
 	const status = document.createElement("div");
 	status.setAttribute("role", "status");
@@ -110,6 +110,9 @@ export function startConversationProgress(signal, onCancel) {
 	}
 
 	signal.addEventListener("abort", releasePause, { once: true });
+	if (debugging) {
+		panel.append(getMessage("chatDebugActive"));
+	}
 	panel.append(status, count, visualCount, details, pauseButton, makeButton("optionsCancelButton", onCancel));
 	displayPhase();
 	onProgress(0);
@@ -150,4 +153,70 @@ export function startConversationProgress(signal, onCancel) {
 			}
 		}
 	};
+}
+
+export function showConversationDebugStop({ number, message, signal, report, sample }, automaticCopy, onCancel) {
+	signal.throwIfAborted();
+	const { host, panel } = createPanel("singlefile-conversation-debug", "closed");
+	const title = document.createElement("strong");
+	title.textContent = getMessage("chatDebugStop") + " · " + number;
+	const reason = document.createElement("div");
+	reason.textContent = message;
+	const status = document.createElement("div");
+	status.setAttribute("role", "status");
+	const changes = document.createElement("div");
+	const manual = document.createElement("textarea");
+	manual.hidden = true;
+	manual.readOnly = true;
+	manual.setAttribute("aria-label", getMessage("chatDebugCopy"));
+	let observationCount = 0, timer;
+	return new Promise(resolve => {
+		const copyButton = makeButton("chatDebugCopy", copy);
+		const next = makeButton("chatDebugContinue", finish);
+		panel.append(title, reason, status, changes, manual, copyButton, next, makeButton("optionsCancelButton", onCancel));
+		signal.addEventListener("abort", finish, { once: true });
+		if (sample) {
+			timer = globalThis.setInterval(() => {
+				const count = sample();
+				if (count > observationCount) {
+					observationCount = count;
+					changes.textContent = getMessage("chatDebugChanges");
+				}
+			}, 400);
+		}
+		if (automaticCopy) {
+			copy();
+		} else {
+			status.textContent = getMessage("chatDebugManual");
+		}
+		async function copy() {
+			copyButton.disabled = next.disabled = true;
+			status.textContent = getMessage("chatDebugCopying");
+			const text = report();
+			try {
+				await globalThis.navigator.clipboard.writeText(text);
+				status.textContent = getMessage("chatDebugCopied");
+			} catch {
+				if (signal.aborted) {
+					return;
+				}
+				manual.hidden = false;
+				manual.value = text;
+				manual.focus();
+				manual.select();
+				let copied;
+				try { copied = document.execCommand("copy"); } catch { /* Keep the report selected. */ }
+				manual.hidden = !!copied;
+				status.textContent = getMessage(copied ? "chatDebugCopied" : "chatDebugSelect");
+			} finally {
+				copyButton.disabled = next.disabled = false;
+			}
+		}
+		function finish() {
+			globalThis.clearInterval(timer);
+			signal.removeEventListener("abort", finish);
+			host.remove();
+			resolve();
+		}
+	});
 }

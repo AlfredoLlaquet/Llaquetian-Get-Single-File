@@ -100,9 +100,10 @@ export function readImage(url, label, context) {
 			const signal = context.signal ? win.AbortSignal.any([context.signal, deadline]) : deadline;
 			const response = await win.fetch(url, { signal, cache });
 			if (response.status >= 500 || response.status == 408 || response.status == 429) {
-				throw new Error("Temporary image download failure");
+				throw new Error("The image server returned HTTP " + response.status);
 			}
 			if (!response.ok) {
+				await context.mediaError?.("Firefox could not download a picture.", url, new Error("HTTP " + response.status));
 				return;
 			}
 			let blob = await response.blob();
@@ -130,15 +131,21 @@ export function readImage(url, label, context) {
 					return mountedPixels(probe);
 				}
 				return await blobDataURL(blob, win);
-			} catch { /* Leave the visible preview or the file label in place. */ }
+			} catch (error) {
+				await context.mediaError?.("Firefox could not decode a downloaded picture.", url, error);
+			}
 			finally { win.URL.revokeObjectURL(objectURL); }
 		};
-		const task = fetchImage("force-cache").catch(async () => {
+		const task = fetchImage("force-cache").catch(async error => {
 			context.signal?.throwIfAborted();
+			await context.mediaError?.("The first attempt to read a picture failed. The extension will retry.", url, error);
 			await new Promise(resolve => win.setTimeout(resolve, 350));
 			context.signal?.throwIfAborted();
 			return fetchImage("reload");
-		}).catch(() => { context.signal?.throwIfAborted(); });
+		}).catch(async error => {
+			context.signal?.throwIfAborted();
+			await context.mediaError?.("Firefox could not read the picture on its second attempt.", url, error);
+		});
 		attachmentData.set(url, task);
 	}
 	return attachmentData.get(url);

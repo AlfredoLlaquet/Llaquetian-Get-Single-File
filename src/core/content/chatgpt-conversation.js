@@ -134,7 +134,7 @@ function scrollView(doc, element) {
 // A row can initially lack every ID, or gain one after hydration. Reconcile such rows only
 // at the same place in the transcript or relative to an identified neighbor. Identical
 // prompts at different positions must remain separate, even when the virtualizer reuses a node.
-function rowIdentities() {
+function rowIdentities(debug) {
 	const known = new Map(), byNeighbor = new Map(), byNode = new WeakMap(), anonymous = [];
 	let serial = 0;
 	return entries => {
@@ -146,6 +146,9 @@ function rowIdentities() {
 				(entry.ordinal === undefined || slot.ordinal === undefined || slot.ordinal == entry.ordinal)));
 			if (matches.size > 1) {
 				entry.conflict = true;
+				if (debug) {
+					entry.conflictingKeys = Array.from(matches, slot => slot.key);
+				}
 				continue;
 			}
 			let slot = matches.values().next().value;
@@ -289,10 +292,10 @@ function discoverReply(entry, row, view, dwell, seen, now, started, stableSince,
 		return { waiting: true };
 	}
 	rememberBand(bands, first, last);
-	return {};
+	return { inspected: true };
 }
 
-function hasAuthoredGap(node, top, bottom) {
+function hasAuthoredGap(node, top, bottom, gaps) {
 	// Some lazy widgets reserve a band using only margins on the adjacent prose.
 	// A gap earns more discovery time, without being counted as a visualization.
 	const blocks = "p,pre,h1,h2,h3,h4,h5,h6,blockquote";
@@ -301,11 +304,15 @@ function hasAuthoredGap(node, top, bottom) {
 		if (previous?.matches(blocks)) {
 			const first = previous.getBoundingClientRect(), last = block.getBoundingClientRect();
 			if (first.width && last.width && Math.min(last.top, bottom) - Math.max(first.bottom, top) >= 64) {
-				return true;
+				if (!gaps) {
+					return true;
+				}
+				gaps.push({ after: previous.textContent, before: block.textContent, height: last.top - first.bottom,
+					blockNumber: Array.prototype.indexOf.call(block.parentElement.children, block), top: first.bottom });
 			}
 		}
 	}
-	return false;
+	return !!gaps?.length;
 }
 
 function pendingWidgetVisible(marker, turn, top, bottom) {
@@ -334,7 +341,7 @@ function pendingWidgetVisible(marker, turn, top, bottom) {
 
 // Each pair of neighboring messages supplies an ordering constraint. Pinned distant rows
 // can appear before intermediate rows. Prefer known ordinals over guessed screen position.
-function orderedMessages(records, ordinals, warn) {
+async function orderedMessages(records, ordinals, warn, debug) {
 	const numbered = Array.from(ordinals).sort((a, b) => a - b);
 	const gaps = [];
 	if (numbered[0] > 1) {
@@ -347,7 +354,7 @@ function orderedMessages(records, ordinals, warn) {
 	}
 	if (gaps.length) {
 		const examples = gaps.slice(0, 5).map(([first, last]) => first == last ? first : first + "–" + last);
-		warn("numbered", "ChatGPT did not display some numbered turns (" + examples.join(", ") + (gaps.length > 5 ? ", …" : "") + "). The archive includes the turns it displayed.");
+		await warn("numbered", "ChatGPT did not display some numbered turns (" + examples.join(", ") + (gaps.length > 5 ? ", …" : "") + "). The archive includes the turns it displayed.");
 	}
 	const values = Array.from(records.values());
 	const byOrdinal = values.filter(record => record.ordinal !== undefined).sort((a, b) => a.ordinal - b.ordinal);
@@ -365,14 +372,18 @@ function orderedMessages(records, ordinals, warn) {
 	}
 	const remaining = new Set(values);
 	const ready = values.filter(record => !incoming.get(record.key));
-	const ordered = [];
+	const ordered = [], decisions = [];
 	while (remaining.size) {
 		if (ready.length != 1) {
-			warn("order", "ChatGPT did not show enough overlapping messages to confirm their entire order. The archive uses their displayed positions where needed.");
+			const candidates = debug && Array.from(ready.length ? ready : remaining, record => ({ key: record.key, position: record.position }));
+			const cycle = !ready.length;
 			if (!ready.length) {
 				ready.push(Array.from(remaining).reduce((a, b) => a.position <= b.position ? a : b));
 			} else {
 				ready.sort((a, b) => b.position - a.position);
+			}
+			if (debug || !decisions.length) {
+				decisions.push({ candidates, cycle, chosen: ready.at(-1).key });
 			}
 		}
 		const record = ready.pop();
@@ -385,6 +396,11 @@ function orderedMessages(records, ordinals, warn) {
 				ready.push(records.get(key));
 			}
 		}
+	}
+	for (const decision of decisions) {
+		await warn("order", "ChatGPT did not show enough overlapping messages to confirm their entire order. The archive uses their displayed positions where needed.",
+			debug && { occurrence: "ordering:" + decision.chosen, related: decision.candidates.map(item => item.key),
+				details: { ...decision, proposedOrder: ordered.map(record => record.key) } });
 	}
 	return ordered;
 }
@@ -456,7 +472,7 @@ function plainSnapshot(entry, archive) {
 	}
 }
 
-export async function collectChatGPTConversation({ doc = document, signal, onProgress, onVisualProgress, onPhase, onWarning, waitIfPaused, captureRegion, captureSurface } = {}) {
+export async function collectChatGPTConversation({ doc = document, signal, onProgress, onVisualProgress, onPhase, onWarning, waitIfPaused, captureRegion, captureSurface, debug } = {}) {
 	const url = new URL(doc.location.href), win = doc.defaultView;
 	const wallTime = () => win.performance.now();
 	let pausedTime = 0, lastMutation = 0, phase;
@@ -465,19 +481,39 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 	let lastProgressAt = started, furthest = -1;
 	const wait = ms => new Promise(resolve => win.setTimeout(resolve, ms));
 	const warnings = new Map(), announced = new Set();
-	function announce(key, message) {
+	let debugPauses = 0, pauseStarted;
+	async function debugStop(key, message, evidence) {
+		if (!debugPauses++) {
+			pauseStarted = wallTime();
+		}
+		try {
+			await debug.stop(key, message, evidence);
+		} finally {
+			if (!--debugPauses) {
+				pausedTime += wallTime() - pauseStarted;
+			}
+			lastMutation = Math.min(lastMutation, now());
+		}
+	}
+	async function announce(key, message, evidence) {
+		if (debug && key != "visual-delay") {
+			await debugStop(key, message, { ...evidence, occurrence: evidence?.occurrence || key + "/" + (evidence?.entry?.key || "conversation") });
+		}
 		if (!announced.has(key)) {
 			announced.add(key);
 			onWarning?.(message);
 		}
 	}
-	function warn(key, message) {
+	async function warn(key, message, evidence) {
 		warnings.set(key, message);
-		announce(key, message);
+		await announce(key, message, evidence);
 	}
 	function reportPhase(value) {
 		if (phase != value) {
 			phase = value;
+			if (debug) {
+				debug.phase = value;
+			}
 			onPhase?.(value);
 		}
 	}
@@ -524,10 +560,10 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 	}
 	const streamWarning = "ChatGPT was still responding during capture. The last response may be incomplete.";
 	let streaming = false;
-	function checkGeneration() {
+	async function checkGeneration() {
 		streaming = generating();
 		if (streaming) {
-			announce("streaming", streamWarning);
+			await announce("streaming", streamWarning);
 		}
 	}
 
@@ -549,8 +585,12 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 	conversationId = activeConversationId();
 	const view = scrollView(doc, scroller);
 	const originalRaw = scroller.scrollTop, originallyAtEnd = view.max - view.position <= 2;
-	const identify = rowIdentities();
-	const readWindow = () => identify(visibleEntries(root, view));
+	const identify = rowIdentities(debug);
+	const readWindow = () => {
+		const entries = identify(visibleEntries(root, view));
+		debug?.recordWindow(entries, view.position);
+		return entries;
+	};
 	const initialEntries = readWindow().filter(entry => entry.onScreen);
 	const origin = initialEntries.find(entry => entry.key);
 	const records = new Map(), blobs = new Map(), scanned = new WeakMap();
@@ -558,9 +598,17 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 	const waitingForUploads = new Map(), delayedReplyImages = new Set();
 	let sawPermanentEmpty = false;
 	const archive = newArchive(doc, first);
-	const visuals = conversationVisualizations(doc, captureRegion, now, signal, captureSurface);
+	const visuals = conversationVisualizations(doc, captureRegion, now, signal, captureSurface, debug && debugStop);
 	const replyViews = new Map(), firstReplies = new Set();
 	let sawVisualization = false, reportedVisuals, recovery = false, observedWait = EMPTY_REGION_WAIT, settledAt = now();
+	if (debug) {
+		debug.readState = () => ({ scrollPosition: view.position, scrollHeight: view.max + view.size, viewportHeight: view.size,
+			startingScrollPosition: originalRaw, recovery, pendingMessages: Array.from(pending.keys()),
+			picturesStillLoadingIn: Array.from(delayedReplyImages), visualizations: visuals.counts(), captureNotes: Array.from(warnings.values()),
+			messagesCollected: Array.from(records.values(), item => ({ key: item.key, role: item.article.getAttribute("aria-label"),
+				numberedTurn: item.ordinal, turnId: item.turnId, messageId: item.messageId, position: item.position, followingMessages: Array.from(item.next),
+				savedHTML: item.article.outerHTML })) });
+	}
 	function reportVisuals() {
 		const counts = visuals.counts();
 		if (counts.captured != reportedVisuals?.captured || counts.detected != reportedVisuals?.detected) {
@@ -603,7 +651,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 		let reportedCount = records.size, capturedCount = visuals.counts().captured;
 		while (true) {
 			await checkpoint();
-			checkGeneration();
+			await checkGeneration();
 			const entries = readWindow(), sequence = [];
 			// Validate the whole window before admitting any new rows from it. A branch
 			// change can reuse an ordinal while replacing several neighboring messages.
@@ -612,13 +660,23 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 				if (entry.conflict || previous && entry.ordinal !== undefined && (
 					previous.turnId && entry.turnId && previous.turnId != entry.turnId ||
 					!previous.turnId && !entry.turnId && previous.messageId && entry.messageId && previous.messageId != entry.messageId)) {
-					throw new CaptureInterrupted("ChatGPT changed message identities during capture. Only messages verified before the change are included.");
+					const error = new CaptureInterrupted("ChatGPT changed message identities during capture. Only messages verified before the change are included.");
+					if (debug) {
+						error.evidence = { entry, related: entry.conflictingKeys || [entry.key], details: {
+							comparison: entry.conflict ? "The identifiers on this row matched multiple previous messages." :
+								previous.turnId ? "Different turn identifiers for the same numbered turn." : "Different message identifiers for the same numbered turn.",
+							previousTurnId: previous?.turnId, previousMessageId: previous?.messageId, currentTurnId: entry.turnId, currentMessageId: entry.messageId } };
+					}
+					throw error;
 				}
 			}
 			const visibleHeight = Math.min(view.top + view.size, win.innerHeight) - Math.max(0, view.top);
 			let waiting = false, waitingForVisuals = false, step = Math.max(1, Math.floor(visibleHeight * 0.55));
 			for (const entry of entries) {
 				const { node, key, ordinal } = entry;
+				if (debug && waitForMessages && entry.onScreen) {
+					debug.beginMessage(key);
+				}
 				if (ordinal !== undefined) {
 					ordinals.add(ordinal);
 				}
@@ -634,7 +692,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 				waiting ||= visualLoading;
 				waitingForVisuals ||= visualLoading;
 				if (unavailable) {
-					announce("visual-delay", "An inline visualization has not finished rendering. Capture is continuing with the rest of the conversation.");
+					await announce("visual-delay", "An inline visualization has not finished rendering. Capture is continuing with the rest of the conversation.");
 				}
 				const sentinels = node.querySelectorAll("[data-response-widget-pending]");
 				sawVisualization ||= marks.size > 0 || sentinels.length > 0;
@@ -662,7 +720,9 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 										waiting = waitingForVisuals = true;
 									} else {
 										row.widgetTimedOut = true;
-										announce("widget-delay", "ChatGPT still shows an inline widget as loading. Capture is continuing with the rest of the conversation.");
+										await announce("widget-delay", "ChatGPT still shows an inline widget as loading. Capture is continuing with the rest of the conversation.",
+											{ entry, watch: true, occurrence: "widget:" + key + "/" + index, details: { widgetNumber: index + 1,
+												waitedMilliseconds: now() - row.pendingSince.get(index), markerHTML: debug && marker.outerHTML } });
 									}
 								}
 							}
@@ -670,8 +730,10 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 							row.pendingSince?.clear();
 							row.widgetTimedOut = false;
 						}
+						const gaps = debug ? [] : undefined;
 						let dwell = TEXT_DISCOVERY_WAIT;
-						if (sawVisualization || hasAuthoredGap(node, top, bottom)) {
+						const gapVisible = (debug || !sawVisualization) && hasAuthoredGap(node, top, bottom, gaps);
+						if (gapVisible || sawVisualization) {
 							const visibleGraphic = Array.from(marks.keys()).some(element => {
 								const rect = element.getBoundingClientRect();
 								return Math.min(bottom, rect.bottom) - Math.max(top, rect.top) > Math.min(64, rect.height / 2);
@@ -681,6 +743,12 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 							dwell = EARLY_REPLY_WAIT;
 						}
 						const discovery = discoverReply(entry, row, view, dwell, visits, now(), start, Math.max(settledAt, lastMutation), marks.size > 0 && !sentinels.length);
+						if (discovery.inspected && gaps?.length && !sentinels.length) {
+							for (const gap of gaps) {
+								await debugStop("reserved-space", "A space between two parts of this reply stayed blank while the extension waited for a possible visualization.",
+									{ entry, watch: true, occurrence: "gap:" + key + "/" + gap.blockNumber + "/" + gap.before, details: { ...gap, waitedMilliseconds: dwell } });
+							}
+						}
 						waiting ||= discovery.waiting;
 						waitingForVisuals ||= dwell > TEXT_DISCOVERY_WAIT && discovery.waiting;
 						if (discovery.nextOffset > 0) {
@@ -695,15 +763,20 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 				// when a still is accepted or a native-only graphic finishes its wait.
 				const visualSettled = state?.visualLoading && !visualLoading && waitForMessages && entry.onScreen;
 				if (capturedStill || visualSettled || state?.key != key || state.marks.size != marks.size || Array.from(marks).some(([target, index]) => state.marks.get(target) != index)) {
+					debug?.remember(entry);
 					state = { key, marks };
 					scanned.set(node, state); // A change during an asynchronous snapshot must invalidate this entry.
 					let copy;
 					try {
-						copy = await snapshot(entry, archive, blobs, signal, record, marks, projections);
-					} catch {
+						copy = await snapshot(entry, archive, blobs, signal, record, marks, projections, debug && ((message, source, error) =>
+							debugStop("media-read", message, { entry, watch: true, occurrence: JSON.stringify(["media", key, source, message]),
+								details: { source, exception: String(error), stack: error?.stack } })));
+					} catch (error) {
+						signal?.throwIfAborted();
+						await announce("render", "A message could not be copied in its original format. Capture is continuing with the available content.",
+							{ entry, details: { exception: String(error), stack: error.stack } });
 						await checkpoint();
 						copy = plainSnapshot(entry, archive);
-						announce("render", "A message could not be copied in its original format. Capture is continuing with the available content.");
 					}
 					await checkpoint(); // A blob read or a pause can outlive the original conversation.
 					state.empty = !copy;
@@ -712,7 +785,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 							busy = false; // An image-only tombstone is a complete, readable turn.
 						}
 						if (copy.missingAttachments > copy.pendingAttachments) {
-							announce("image-loading", "An attached image could not be opened. Capture is continuing with the rest of the conversation.");
+							await announce("image-loading", "An attached image could not be opened. Capture is continuing with the rest of the conversation.", { entry, watch: true });
 						}
 						furniture.delete(key);
 						const shell = reservedShells.get(entry.turnKey);
@@ -746,7 +819,8 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 						sequence.push(key);
 					}
 				}
-				const loadingImage = entry.onScreen && waitForMessages ? replyMediaLoading(node, view.top, view.top + view.size) : undefined;
+				const loadingPictures = debug ? [] : undefined;
+				const loadingImage = entry.onScreen && waitForMessages ? replyMediaLoading(node, view.top, view.top + view.size, loadingPictures) : undefined;
 				if (loadingImage === false) {
 					delayedReplyImages.delete(key);
 				}
@@ -758,12 +832,19 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 						waiting = true;
 					} else if (loadingImage) {
 						delayedReplyImages.add(key);
-						announce("reply-image-loading", "A picture in a reply is still loading. The extension is saving the rest of the conversation.");
+						await Promise.all((loadingPictures || [undefined]).map(picture =>
+							announce("reply-image-loading", "A picture in a reply is still loading. The extension is saving the rest of the conversation.",
+								{ entry, watch: true, occurrence: "picture:" + key + "/" + picture?.index, details: { pictureNumber: picture && picture.index + 1,
+									waitedMilliseconds: now() - waitingForUploads.get(key), pictureHTML: picture?.element.outerHTML, savedMessageHTML: debug && record?.article.outerHTML } })));
 					} else {
-						announce("image-loading", "An attached image could not be opened. Capture is continuing with the rest of the conversation.");
+						await announce("image-loading", "An attached image could not be opened. Capture is continuing with the rest of the conversation.", { entry, watch: true });
 					}
 				} else if (!record?.pendingAttachments && !loadingImage) {
 					waitingForUploads.delete(key);
+				}
+				if (debug && record?.missingReplyPictures && entry.onScreen && waitForMessages && !loadingImage) {
+					await debugStop("picture-placeholder", "The copy of this reply contains a picture marked unavailable.", { entry, watch: true,
+						occurrence: "picture-placeholder:" + key, details: { missingPictures: record.missingReplyPictures, savedMessageHTML: record.article.outerHTML } });
 				}
 				if (!record && state.empty && !busy && (["tool", "system", "developer"].includes(entry.role) ||
 					node.querySelector("[data-message-content-controls],[role='toolbar']") && !node.querySelector("[data-message-author-role],[data-user-message-bubble],[data-response-body]"))) {
@@ -789,9 +870,11 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 						waiting = true;
 					} else {
 						sawPermanentEmpty ||= !busy && !record;
-						announce("unready", "A ChatGPT message has not finished loading. Capture is continuing with the available messages.");
+						await announce("unready", "A ChatGPT message has not finished loading. Capture is continuing with the available messages.", { entry,
+							details: { waitedMilliseconds: now() - pending.get(key), messageStillBusy: busy, hasSavedCopy: !!record } });
 					}
 				}
+				debug?.endMessage(key);
 			}
 			for (let i = 1; i < sequence.length; i++) {
 				records.get(sequence[i - 1]).next.add(sequence[i]);
@@ -846,7 +929,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 				}
 			}
 			if ((!first || view.position > 1) && now() - lastProgress > READY_WAIT) {
-				warn("start", "ChatGPT did not show a settled beginning. The archive starts with the earliest messages that could be read.");
+				await warn("start", "ChatGPT did not show a settled beginning. The archive starts with the earliest messages that could be read.");
 				return first?.key;
 			}
 			await wait(140);
@@ -960,37 +1043,39 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 			if (!(error instanceof CaptureInterrupted) || !records.size) {
 				throw error;
 			}
-			warn("interrupted", error.message);
+			await warn("interrupted", error.message, { ...error.evidence, details: { stack: error.stack, ...error.evidence?.details } });
 		}
 		reportPhase("finalizing");
 		if (!records.size) {
 			throw new Error("No readable ChatGPT messages were available to save.");
 		}
 		if (streaming) {
-			warn("streaming", streamWarning);
+			await warn("streaming", streamWarning);
 		}
 		const missing = Array.from(pending.keys()).filter(key => !records.has(key)).length;
 		const incomplete = Array.from(pending.keys()).filter(key => records.has(key)).length;
 		if (missing) {
-			warn("empty", missing + " message" + (missing == 1 ? " stayed" : "s stayed") + " empty or unavailable and could not be included.");
+			await warn("empty", missing + " message" + (missing == 1 ? " stayed" : "s stayed") + " empty or unavailable and could not be included.",
+				debug && { related: Array.from(pending.keys()).filter(key => !records.has(key)) });
 		}
 		if (incomplete) {
-			warn("incomplete", incomplete + " message" + (incomplete == 1 ? " was" : "s were") + " still loading. The available content is included and may be incomplete.");
+			await warn("incomplete", incomplete + " message" + (incomplete == 1 ? " was" : "s were") + " still loading. The available content is included and may be incomplete.");
 		}
 		const plain = Array.from(records.values()).filter(record => record.plainText).length;
 		if (plain) {
-			warn("format", plain + " message" + (plain == 1 ? " was" : "s were") + " saved as plain text because the original formatting could not be copied.");
+			await warn("format", plain + " message" + (plain == 1 ? " was" : "s were") + " saved as plain text because the original formatting could not be copied.");
 		}
 		if (initialEntries.some(entry => entry.key && !records.has(entry.key) && !pending.has(entry.key) && !furniture.has(entry.key))) {
-			warn("initial", "Some messages visible before scrolling could not be collected.");
+			await warn("initial", "Some messages visible before scrolling could not be collected.");
 		}
-		const ordered = orderedMessages(records, ordinals, warn);
+		const ordered = await orderedMessages(records, ordinals, warn, debug);
 		if (delayedReplyImages.size || ordered.some(record => record.missingReplyPictures)) {
-			warn("reply-images", "Some pictures in replies were unavailable when the extension saved this conversation.");
+			await warn("reply-images", "Some pictures in replies were unavailable when the extension saved this conversation.",
+				debug && { related: [...delayedReplyImages, ...ordered.filter(record => record.missingReplyPictures).map(record => record.key)] });
 		}
 		const unavailableImages = ordered.reduce((count, record) => count + (record.missingAttachments || 0), 0);
 		if (unavailableImages) {
-			warn("images", unavailableImages + " attached image" + (unavailableImages == 1 ? " could" : "s could") +
+			await warn("images", unavailableImages + " attached image" + (unavailableImages == 1 ? " could" : "s could") +
 				" not be embedded. The archive keeps the available labels or links with their messages.");
 		}
 		let missingVisuals = 0;
@@ -999,19 +1084,22 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 			archive.body.append(record.article);
 		}
 		if (missingVisuals) {
-			warn("visualizations", missingVisuals + " inline visualization" + (missingVisuals == 1 ? " could" : "s could") +
+			await warn("visualizations", missingVisuals + " inline visualization" + (missingVisuals == 1 ? " could" : "s could") +
 				" not be captured in full. The archive keeps the available parts and the surrounding messages.");
 		}
 		const pendingVisuals = visuals.pendingKeys();
 		const pendingWidgets = Array.from(replyViews).filter(([key, row]) => row.widgetTimedOut && !pendingVisuals.has(key)).length;
 		if (pendingWidgets) {
-			warn("pending-widgets", "ChatGPT still marked an inline widget as loading in " + pendingWidgets +
+			await warn("pending-widgets", "ChatGPT still marked an inline widget as loading in " + pendingWidgets +
 				(pendingWidgets == 1 ? " response" : " responses") + ". The archive keeps their available content.");
 		}
 		const notes = Array.from(warnings.values());
 		appendWarnings(archive, notes);
 		return { content: "<!DOCTYPE html>\n" + archive.documentElement.outerHTML, url: url.href, turnCount: ordered.length,
 			warnings: notes, visualizationCounts: reportVisuals() };
+	} catch (error) {
+		await debug?.error(error, "Reading the conversation");
+		throw error;
 	} finally {
 		observer.disconnect();
 		root.removeEventListener("load", mediaChanged, true);

@@ -66,6 +66,9 @@ function onMessage(message, sender) {
 		return tabs.onMessage(message, sender);
 	}
 	if (message.method.startsWith("downloads.")) {
+		if (message.conversationDebug && sender.tab) {
+			return ui.waitForDebugDownload(sender.tab.id, () => downloads.onMessage(message, sender));
+		}
 		return downloads.onMessage(message, sender);
 	}
 	if (message.method.startsWith("archive.")) {

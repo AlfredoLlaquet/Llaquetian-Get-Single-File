@@ -23,6 +23,7 @@
 
 /* global browser, URL, setTimeout, clearTimeout */
 
+import { showDebugStartupError } from "./chatgpt-debug-start.js";
 import * as config from "./../../core/bg/config.js";
 import { queryTabs } from "./../../core/bg/tabs-util.js";
 import * as tabsData from "./../../core/bg/tabs-data.js";
@@ -33,6 +34,7 @@ import { ACTIONS, CONTEXTS, getDefaultLayout } from "./../common/menu-layout.js"
 
 const menus = browser.menus;
 const BROWSER_MENUS_API_SUPPORTED = config.BROWSER_MENUS_API_SUPPORTED;
+const DEBUG_CONVERSATION_MENU = "save-conversation-in-debug-mode";
 const PAGE_CONTEXTS = {
 	page: ["page", "image", "video", "audio"],
 	selection: ["selection"],
@@ -123,6 +125,8 @@ async function buildMenus(tab) {
 		};
 		if (options.contextMenuEnabled) {
 			createEntries("page", layout.page, state);
+			menus.create({ id: DEBUG_CONVERSATION_MENU, contexts: ["page"], title: browser.i18n.getMessage("chatDebugMenu"),
+				documentUrlPatterns: ["https://chatgpt.com/*", "https://chat.openai.com/*"] });
 		}
 		if (options.browserActionMenuEnabled) {
 			createEntries("button", layout.button, state);
@@ -299,6 +303,23 @@ async function initialize() {
 	if (BROWSER_MENUS_API_SUPPORTED) {
 		createMenus();
 		menus.onClicked.addListener(async (event, tab) => {
+			if (event.menuItemId == DEBUG_CONVERSATION_MENU) {
+				// Firefox requires the permission request to start in the actual menu click.
+				let automaticCopy = false;
+				try {
+					automaticCopy = await browser.permissions.request({ permissions: ["clipboardWrite"] });
+				} catch { /* The issue panel can still copy on a button click. */ }
+				try {
+					if (business.isSavingTab(tab)) {
+						throw new Error("The extension is already saving this tab.");
+					}
+					await business.saveTabs([tab], { conversationDebug: true, debugAutomaticCopy: automaticCopy, silent: false,
+						selected: false, optionallySelected: false, selectedElementsSelector: "", saveRawPage: false, autoClose: false });
+				} catch (error) {
+					await showDebugStartupError(tab, error, automaticCopy);
+				}
+				return;
+			}
 			await createMenusPromise;
 			const item = menuItems.get(event.menuItemId);
 			if (!item) {

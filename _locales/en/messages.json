@@ -1145,6 +1145,36 @@
 		"message": "Capture paused",
 		"description": "Shown while the reader has paused conversation capture"
 	},
+	"chatDebugMenu": {
+		"message": "Save conversation in debug mode"
+	},
+	"chatDebugActive": {
+		"message": "Debug capture"
+	},
+	"chatDebugStop": {
+		"message": "Debug capture paused"
+	},
+	"chatDebugCopy": {
+		"message": "Copy report"
+	},
+	"chatDebugContinue": {
+		"message": "Continue"
+	},
+	"chatDebugCopying": {
+		"message": "Copying the debug report…"
+	},
+	"chatDebugCopied": {
+		"message": "Report copied. You can paste it now."
+	},
+	"chatDebugManual": {
+		"message": "Automatic copying is unavailable. Use Copy report."
+	},
+	"chatDebugSelect": {
+		"message": "Firefox could not copy the report. The text below is selected for you to copy."
+	},
+	"chatDebugChanges": {
+		"message": "The graphic changed while paused. Copy the report again to include the new observations."
+	},
 	"chatCaptureWarnings": {
 		"message": "Capture notes",
 		"description": "Heading for warnings about messages or resources in a conversation archive"

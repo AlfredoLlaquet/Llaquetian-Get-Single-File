@@ -36,27 +36,35 @@ export function generatedImageStatus(source) {
 	}
 }
 
-export function replyMediaLoading(node, top, bottom) {
-	let visible;
+export function replyMediaLoading(node, top, bottom, loadingPictures) {
+	let visible, pictureIndex = 0;
 	for (const element of node.querySelectorAll(REPLY_IMAGE_COMPONENT + ",img,[data-markdown-media-loading='true']," + REMOVED + ",[role='img'],[role='status']")) {
 		const picture = element.matches(REPLY_IMAGE_COMPONENT);
 		if (!picture && !generatedImageTile(element) && !element.hasAttribute("data-markdown-media-loading") && !element.matches(REMOVED)) {
 			continue;
 		}
+		const index = pictureIndex++;
 		const rect = element.getBoundingClientRect();
 		if (!rect.height || rect.bottom <= top || rect.top >= bottom) {
 			continue;
 		}
 		visible = true;
+		let pending = false;
 		if (picture) {
 			const image = element.querySelector(":scope > img");
 			if (!image?.naturalWidth && !(image && generatedImageStatus(image))) {
-				return true;
+				pending = true;
 			}
 		} else if ((element.hasAttribute("data-markdown-media-loading") || element.localName == "img" &&
 			(!element.complete || !element.currentSrc && !element.getAttribute("src"))) && !generatedImageStatus(element)) {
-			return true;
+			pending = true;
+		}
+		if (pending) {
+			if (!loadingPictures) {
+				return true;
+			}
+			loadingPictures.push({ element, index });
 		}
 	}
-	return visible ? false : undefined;
+	return loadingPictures?.length ? true : visible ? false : undefined;
 }

@@ -45,6 +45,16 @@ The archive follows the reply branch you have open. A different regenerated repl
 
 ChatGPT fades some illustrations into view as you scroll. The extension saves the original picture at full color, including any transparency in the artwork. For an interactive graphic drawn in a frame, the extension holds the graphic in view and saves a still image. Both kinds of pictures keep their place between the paragraphs. The panel counts the interactive graphics saved. If a drawing stays empty after a second visit, its place in the text is labeled and **Capture notes** records the omission. If ChatGPT never supplies an illustration, the saved reply includes its description when available. Deleted generated images keep their labels alongside the other pictures and text.
 
+## Investigate a capture problem
+
+Version 1.44.1.8 is under test. The public Firefox download still provides version 1.44.1.7.
+
+1. Open the conversation in Firefox. Right-click a blank area of the page and choose **Llaquetian Get Single File → Save conversation in debug mode**. This command applies to one save.
+2. Allow Firefox to copy text to the clipboard when it asks. At each capture problem, the extension pauses and copies a numbered report. The panel tells you when you can paste it. If Firefox denies automatic copying, press **Copy report**. If Firefox still prevents copying, the panel selects the report so you can press **Ctrl+C**.
+3. Paste or keep the report before pressing **Continue**. The next stop can replace the clipboard. If a graphic changes while the capture is paused, **Copy report** adds the observations and their times to the original snapshot. **Cancel** ends the capture. After an error that prevents further collection, **Continue** lets the extension finish with the messages it could verify.
+
+The report contains the live page HTML, which can include conversation text, sidebar titles and other private information visible to Firefox. The extension keeps diagnostics local. You decide what to share. The downloaded conversation is a separate file.
+
 ## About the Author
 
 Alfredo Llaquet-Alsina is a BSD enthusiast and a writer. His literary work is freely available at [www.TheCrumbs.org](https://www.thecrumbs.org/).
@@ -107,7 +117,7 @@ The default destination is a local download. Existing SingleFile profiles can se
 
 ### Build, verification, and maintenance
 
-Fork version **1.44.1.7** incorporates [SingleFile 1.44.1](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.44.1) at revision `cd40101`, with **single-file-core 1.22.0**. Upstream removed the Firefox `contextualIdentities` permission, which could re-enable Container Tabs at startup. Auto-save lists open containers by their Firefox identifiers and retains previously checked containers. SingleFile’s tab menu can also save several pages in a self-extracting archive or add pages to an archive in progress. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The npm version is `1.44.1-llaquetian.7`. Firefox loads the checked-in runtime from `lib/`.
+Fork version **1.44.1.8** incorporates [SingleFile 1.44.1](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.44.1) at revision `cd40101`, with **single-file-core 1.22.0**. Upstream removed the Firefox `contextualIdentities` permission, which could re-enable Container Tabs at startup. Auto-save lists open containers by their Firefox identifiers and retains previously checked containers. SingleFile’s tab menu can also save several pages in a self-extracting archive or add pages to an archive in progress. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The npm version is `1.44.1-llaquetian.8`. Firefox loads the checked-in runtime from `lib/`.
 
 This distribution is unsigned. A persistent installation in standard Firefox requires a Mozilla-signed build of this fork. [Mozilla's installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/).
 
@@ -137,6 +147,10 @@ The end-to-end tests drive Firefox's actual toolbar and open the downloaded HTML
 python3 test/firefox-chatgpt.py singlefile-extension-firefox.zip
 python3 test/firefox-chatgpt-appearance.py singlefile-extension-firefox.zip
 ```
+
+#### Version 1.44.1.8
+
+The page menu starts a single debug capture. Each report includes the step that failed, the live document, readable frames and open shadow roots, the messages seen while scrolling, and the archive entries collected so far. A message identity conflict includes the current and previously recorded identifiers and the elements that supplied them. An uncertain ordering includes the possible next messages and the proposed reading order. Media failures include the affected reply, timing, capture attempts and available picture or drawing state. Firefox can remove messages from the live document as you scroll. A report can include an earlier view only when the extension observed it.
 
 #### Version 1.44.1.7
 

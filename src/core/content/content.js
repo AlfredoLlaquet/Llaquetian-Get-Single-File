@@ -30,7 +30,8 @@ import * as ui from "./../../ui/content/content-ui.js";
 import { onError, getOpenFileBar, openFile, setLabels } from "./../../ui/common/common-content-ui.js";
 import * as yabson from "./../../lib/yabson/yabson.js";
 import { collectChatGPTConversation, isChatGPTConversation } from "./chatgpt-conversation.js";
-import { clearConversationSummary, startConversationProgress } from "./../../ui/content/chatgpt-progress.js";
+import { createConversationDebug } from "./chatgpt-debug.js";
+import { clearConversationSummary, showConversationDebugStop, startConversationProgress } from "./../../ui/content/chatgpt-progress.js";
 
 const singlefile = globalThis.singlefile;
 const bootstrap = globalThis.singlefileBootstrap;
@@ -49,7 +50,7 @@ const WAIT_FOR_USERSCRIPT_PROPERTY_NAME = "_singleFile_waitForUserScript";
 const ON_INIT_CAPTURE_EVENT_NAME = SINGLE_FILE_PREFIX + "on-init-capture";
 
 let processor, processing, downloadParser, openFileInfobar, scrollY, transform, overflow, lastStep;
-let conversationController, conversationProgress;
+let conversationController, conversationProgress, conversationDebug;
 
 setLabels({
 	EMBEDDED_IMAGE_BUTTON_MESSAGE,
@@ -60,7 +61,7 @@ setLabels({
 });
 
 if (!bootstrap || !bootstrap.initializedSingleFile) {
-	singlefile.init({ fetch, frameFetch });
+	singlefile.init({ fetch: observeArchiveFetch(fetch), frameFetch: observeArchiveFetch(frameFetch) });
 	browser.runtime.onMessage.addListener(message => {
 		if (message.method == "content.save" ||
 			message.method == "content.capture" ||
@@ -84,6 +85,29 @@ if (!bootstrap || !bootstrap.initializedSingleFile) {
 	}
 }
 
+function observeArchiveFetch(fetchResource) {
+	return async (...args) => {
+		const debug = conversationDebug;
+		if (!debug) {
+			return fetchResource(...args);
+		}
+		const url = String(args[0]);
+		let response;
+		try {
+			response = await fetchResource(...args);
+		} catch (error) {
+			await debug.stop("archive-resource", "Firefox could not read a resource for the offline archive.",
+				{ details: { url, exception: String(error), stack: error.stack } });
+			throw error;
+		}
+		if (response.status >= 400) {
+			await debug.stop("archive-resource", "A resource server returned an error while Firefox was preparing the offline archive.",
+				{ details: { url, httpStatus: response.status } });
+		}
+		return response;
+	};
+}
+
 async function onMessage(message) {
 	if (!location.href.startsWith(MOZ_EXTENSION_PROTOCOL)) {
 		if (message.method == "content.save") {
@@ -93,9 +117,9 @@ async function onMessage(message) {
 			return capturePage(message);
 		}
 		if (message.method == "content.cancelSave") {
+			conversationController?.abort();
 			if (processor) {
 				processor.cancel();
-				conversationController?.abort();
 				closeConversationProgress(false);
 				ui.onEndPage();
 				if (openFileInfobar) {
@@ -139,6 +163,12 @@ async function onMessage(message) {
 		if (message.method == "content.error") {
 			const [errorMessage, ...stackLines] = String(message.error).split("\n");
 			const stack = stackLines.concat(message.stack || []).join("\n");
+			if (conversationDebug) {
+				await conversationDebug.error(Object.assign(new Error(errorMessage), { remoteStack: stack }), "Firefox reported a save error");
+				if (conversationController?.signal.aborted) {
+					return {};
+				}
+			}
 			onError(errorMessage, message.link, getErrorDetails({ message: errorMessage, stack }));
 			return {};
 		}
@@ -187,27 +217,48 @@ async function savePage(message) {
 				bootstrap.pageInfo.processing = true;
 			}
 			processing = true;
+			if (options.conversationDebug) {
+				processor = undefined;
+				conversationController = new globalThis.AbortController();
+				conversationDebug = createConversationDebug({ doc: document, version: browser.runtime.getManifest().version,
+					signal: conversationController.signal, showStop: stop => showConversationDebugStop(stop, options.debugAutomaticCopy, () => {
+						conversationController.abort();
+						processor?.cancel();
+						cancelSave();
+					}) });
+			}
 			try {
+				if (conversationDebug && options.debugFrameError) {
+					await conversationDebug.stop("starting-frames", "Firefox could not start the capture script in every frame.", { details: options.debugFrameError });
+				}
 				const pageData = await processPage(options);
 				if (pageData) {
 					const savedPageURL = getSavedPageURL();
 					if (savedPageURL) {
 						pageData.url = savedPageURL;
 					}
-					await download.downloadPage(pageData, options);
+					if (conversationDebug) {
+						conversationDebug.phase = "Saving the completed HTML file";
+					}
+					await download.downloadPage(pageData, options, conversationDebug && (() => conversationDebug.stop("download-transfer",
+						"Firefox could not transfer the archive in one piece. The extension will retry in smaller pieces.", { details: { filename: pageData.filename } })));
 					taskEnded = false;
 				}
 			} catch (error) {
-				if (!processor || !processor.cancelled) {
-					console.error(error); // eslint-disable-line no-console
-					const errorMessage = error && (error.message || error.toString());
-					const errorDetails = getErrorDetails(error);
-					browser.runtime.sendMessage({ method: "ui.processError", error: errorMessage, details: errorDetails });
-					onError(errorMessage, undefined, errorDetails);
+				if (!conversationController?.signal.aborted && !processor?.cancelled) {
+					await conversationDebug?.error(error, "Saving the conversation");
+					if (!conversationController?.signal.aborted) {
+						console.error(error); // eslint-disable-line no-console
+						const errorMessage = error && (error.message || error.toString());
+						const errorDetails = getErrorDetails(error);
+						browser.runtime.sendMessage({ method: "ui.processError", error: errorMessage, details: errorDetails });
+						onError(errorMessage, undefined, errorDetails);
+					}
 				}
 			} finally {
 				ui.onEndPage();
 				closeConversationProgress(!taskEnded && !processor?.cancelled);
+				conversationController = conversationDebug = undefined;
 			}
 		} else {
 			browser.runtime.sendMessage({ method: "ui.processCancelled" });
@@ -330,6 +381,9 @@ async function processPage(options) {
 	const frames = singlefile.processors.frameTree;
 	const captureConversation = !options.selected && !options.frameId && !options.selectedElementsSelector && !options.saveRawPage &&
 		browser.runtime.getURL("").startsWith(MOZ_EXTENSION_PROTOCOL) && isChatGPTConversation(location.href, document);
+	if (options.conversationDebug && !captureConversation) {
+		throw new Error("Open a ChatGPT conversation before starting a debug capture.");
+	}
 	if (!captureConversation) {
 		singlefile.helper.initDoc(document);
 	}
@@ -421,6 +475,9 @@ async function processPage(options) {
 	const framesSessionId = options.frames?.sessionId;
 	try {
 		if (!processor.cancelled) {
+			if (conversationDebug) {
+				conversationDebug.phase = "Preparing the HTML file";
+			}
 			await processor.run();
 		}
 	} finally {
@@ -450,15 +507,15 @@ async function processPage(options) {
 }
 
 async function prepareChatGPTConversation(options) {
-	conversationController = new globalThis.AbortController();
+	conversationController ||= new globalThis.AbortController();
 	const { signal } = conversationController;
 	try {
 		if (!options.silent) {
-			conversationProgress = startConversationProgress(signal, cancelSave);
+			conversationProgress = startConversationProgress(signal, cancelSave, !!conversationDebug);
 		}
 		ui.onCollectConversation(0, options);
 		const { content, url, turnCount, warnings, visualizationCounts } = await collectChatGPTConversation({
-			doc: document, signal,
+			doc: document, signal, debug: conversationDebug,
 			async captureSurface(node, waitForOpacity) {
 				if (node.localName == "iframe") {
 					return sendMessage({ method: "tabs.readConversationRenderer", waitForOpacity, frameId: browser.runtime.getFrameId?.(node) });
@@ -484,7 +541,9 @@ async function prepareChatGPTConversation(options) {
 		ui.onCollectConversation(turnCount, options, true);
 		conversationProgress?.finishCollection(turnCount, warnings, visualizationCounts);
 	} finally {
-		conversationController = undefined;
+		if (!conversationDebug) {
+			conversationController = undefined;
+		}
 	}
 }
 

@@ -23,6 +23,7 @@
 
 /* global browser */
 
+import { showDebugStartupError } from "./../../ui/bg/chatgpt-debug-start.js";
 import * as config from "./config.js";
 import { autoSaveIsEnabled } from "./autosave-util.js";
 import * as editor from "./editor.js";
@@ -410,11 +411,17 @@ async function saveTabs(tabs, options = {}, archive) {
 						archiveSaveOptions
 					};
 				} else {
+					if (options.conversationDebug) {
+						throw new Error("Firefox could not start the capture script in the conversation tab.");
+					}
 					ui.onForbiddenDomain(tab);
 					addArchiveFailure(archive, indexTab, tab);
 				}
 			}
 		} else {
+			if (options.conversationDebug) {
+				throw new Error("The current extension profile disables capture for this address.");
+			}
 			ui.onForbiddenDomain(tab);
 			addArchiveFailure(archive, indexTab, tab);
 		}
@@ -703,6 +710,14 @@ async function runTask(taskInfo) {
 				taskInfo.reject(error);
 			}
 			taskInfo.done();
+		} else if (taskInfo.options.conversationDebug) {
+			try {
+				if (!taskInfo.cancelled) {
+					await showDebugStartupError(taskInfo.tab, error, taskInfo.options.debugAutomaticCopy);
+				}
+			} finally {
+				taskInfo.done();
+			}
 		} else if (error && (!error.message || !isIgnoredError(error))) {
 			console.log(error.message ? error.message : error); // eslint-disable-line no-console
 			ui.onError(taskInfo.tab.id, error.message, error.link, error.stack);
@@ -777,9 +792,10 @@ async function injectTabScripts(tabId, tabOptions, archive) {
 		if (!archive || !(await isPDFDocument(tabId))) {
 			return await injectScript(tabId, tabOptions);
 		}
-		// eslint-disable-next-line no-unused-vars
 	} catch (error) {
-		// ignored
+		if (tabOptions.conversationDebug) {
+			throw error;
+		}
 	}
 }
 

@@ -48,17 +48,19 @@ async function inject(tabId, options) {
 	if (!options.removeFrames) {
 		try {
 			await browser.tabs.executeScript(tabId, { code: frameScript, allFrames: true, matchAboutBlank: true, runAt: "document_start" });
-			// eslint-disable-next-line no-unused-vars
 		} catch (error) {
-			// ignored
+			if (options.conversationDebug) {
+				options.debugFrameError = { time: new Date().toISOString(), message: error.message, stack: error.stack };
+			}
 		}
 	}
 	try {
 		await browser.tabs.executeScript(tabId, { code: contentScript, allFrames: false, runAt: "document_idle" });
 		scriptsInjected = true;
-		// eslint-disable-next-line no-unused-vars
 	} catch (error) {
-		// ignored
+		if (options.conversationDebug) {
+			throw error;
+		}
 	}
 	if (scriptsInjected) {
 		if (options.frameId) {

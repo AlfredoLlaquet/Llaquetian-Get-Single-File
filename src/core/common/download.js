@@ -55,13 +55,14 @@ export {
 	downloadPageForeground
 };
 
-async function downloadPage(pageData, options) {
+async function downloadPage(pageData, options, onTransferFailure) {
 	if (options.includeBOM && typeof pageData.content == "string") {
 		pageData.content = "\ufeff" + pageData.content;
 	}
 	const embeddedImage = options.embeddedImage;
 	const message = {
 		method: "downloads.download",
+		conversationDebug: options.conversationDebug,
 		taskId: options.taskId,
 		addProof: options.addProof,
 		woleetKey: options.woleetKey,
@@ -154,6 +155,7 @@ async function downloadPage(pageData, options) {
 			const result = await browser.runtime.sendMessage(message);
 			URL.revokeObjectURL(blobURL);
 			if (result.error) {
+				await onTransferFailure?.();
 				message.embeddedImage = embeddedImage;
 				message.blobURL = null;
 				message.blob = null;
@@ -162,18 +164,20 @@ async function downloadPage(pageData, options) {
 				for await (const chunk of serializer) {
 					await browser.runtime.sendMessage({
 						method: "downloads.download",
+						conversationDebug: options.conversationDebug,
 						compressContent: true,
 						data: Array.from(chunk)
 					});
 				}
 				await browser.runtime.sendMessage({
 					method: "downloads.download",
+					conversationDebug: options.conversationDebug,
 					compressContent: true,
 					mimeType: pageData.mimeType
 				});
 			}
 			if (options.backgroundSave) {
-				await browser.runtime.sendMessage({ method: "downloads.end", taskId: options.taskId });
+				await browser.runtime.sendMessage({ method: "downloads.end", conversationDebug: options.conversationDebug, taskId: options.taskId });
 			}
 		} else {
 			browser.runtime.sendMessage({ method: "downloads.cancel" });
@@ -194,6 +198,7 @@ async function downloadPage(pageData, options) {
 				const result = await browser.runtime.sendMessage(message);
 				URL.revokeObjectURL(blobURL);
 				if (result.error) {
+					await onTransferFailure?.();
 					message.blobURL = null;
 					message.blob = null;
 					for (let blockIndex = 0; blockIndex * MAX_CONTENT_SIZE < pageData.content.length; blockIndex++) {
@@ -223,7 +228,7 @@ async function downloadPage(pageData, options) {
 			browser.runtime.sendMessage({ method: "ui.processEnd" });
 		}
 		const hash = options.openEditor ? null : pageData.hash;
-		await browser.runtime.sendMessage({ method: "downloads.end", taskId: options.taskId, hash, woleetKey: options.woleetKey });
+		await browser.runtime.sendMessage({ method: "downloads.end", conversationDebug: options.conversationDebug, taskId: options.taskId, hash, woleetKey: options.woleetKey });
 	}
 	clearInterval(pingInterval);
 }
