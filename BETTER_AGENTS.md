@@ -1,4 +1,4 @@
-In this file, the assistant must maintain the change history, record the decisions made, keep an up-to-date map of all repository files explaining their purpose, explain the directives to be followed, and document how new decisions translate into new or updated directives and files. This documentation file can grow as much as convenience requires.
+In this file, the agents must maintain the change history, record the decisions made, keep an up-to-date map of all repository files explaining their purpose, explain the directives to be followed, and document how new decisions translate into new or updated directives and files. This documentation file can grow as much as convenience requires.
 
 # Llaquetian Get Single File maintenance guide
 
@@ -12,7 +12,7 @@ Alfredo Llaquet-Alsina's Firefox fork of Gildas Lormeau's SingleFile saves a con
 
 ## Working directives
 
-Design and implement for performance, reliability and robustness. Replace an existing approach when a better one meets the project’s needs. Follow each change through the application, the interface, the packaged runtime, the help and the tests. Apply the following application priorities in order. Architecture, documentation and testing practices must preserve them.
+Design and implement for performance, reliability and robustness. Replace an existing approach when a better one meets the project’s needs. Follow each change through the application, the interface, the packaged runtime, the help and the tests. Evaluate improvements across all affected features, including configuration, help, background operations and tests. Prefer a coherent design that serves the same need consistently throughout the application. Apply the following application priorities in order. Architecture, documentation and testing practices must preserve them.
 
 1. **Let automatic work finish without asking questions along the way.** Collect required choices before a process begins or read them from configuration. Show noncritical errors and warnings as they arise and compile them at the end. Continue working while they are visible.
 2. **Complete as much of the task as possible.** Try to recover from an unexpected condition, bypass what cannot be recovered, and carry on with the remaining work. Deliver a partial or imperfect result unless doing so would put critical data at risk. A generated document or file does not count as critical data. For an archive, identify known omissions or uncertainties so a reader can judge what was saved.
@@ -98,6 +98,7 @@ The report includes the live document, separate readable frame documents and ope
 | 2026-12-08 | In a language chart with 12 rows, the saved HTML contained each blue rectangle and each percentage, but every rectangle had zero height. The public shared page also assigned bar and label widths through CSS custom properties. On a narrower screen, the saved message’s fixed grid column clipped the longest bars. | Version `1.44.1.6` retains the dimensions of chart elements, keeps percentage widths responsive and lets ordinary message text wrap. The message column can resize and the spacing before each value is preserved. The Firefox test checks actual painted bars at two window widths. |
 | 2026-12-08 | The saved conversation painted a one-pixel section divider as a 17-pixel gray band. | Version `1.44.1.7` copies the computed CSS `background-clip` property along with the background color and padding. The archive also retains visible decorative dividers that ChatGPT hides from screen readers. |
 | 2026-12-09 | Prepared 1.44.1.8 to diagnose capture failures in conversations that Alfredo cannot share. | The right-click command pauses at individual capture problems and preserves the live evidence and earlier message history. Permission refusal leaves the reader a manual copy control. |
+| 2026-12-11 | Resumed debug capture testing from the December 9 checkpoint. Alfredo kept the existing SingleFile integrations unchanged. | The Firefox test now requests an ordinary missing image, which the archive processor actually tries to read. A local WebDAV server also refuses a write so the test can inspect a failure during delivery. |
 
 For changes predating the fork, the upstream commit above and its ancestors contain the original file-level history.
 
@@ -109,18 +110,18 @@ For changes predating the fork, the upstream commit above and its ancestors cont
 | `npx eslint .`, then `npm test` | Checks JavaScript lint rules and runs the Node regression suite. |
 | `./build-extension.sh --keyless` | Regenerates the Firefox runtime and creates the unsigned add-on and corresponding source ZIPs without a publisher key. Review changes in `lib/` before committing a source change. |
 | `python3 test/firefox-chatgpt.py ./singlefile-extension-firefox.zip` | Uses Selenium, desktop Firefox, geckodriver and OpenSSL to exercise the packaged add-on against local conversation fixtures. Append `window-500 reverse-500` to run just the two 500-message cases. Set `FIREFOX_BINARY` and `GECKODRIVER` for installations outside the normal search path. |
+| `python3 test/firefox-chatgpt-debug.py ./singlefile-extension-firefox.zip` | Tests the context menu, clipboard, numbered pauses, cancellation, startup and delivery. Run in an isolated desktop session because the test replaces the system clipboard. |
 | `python3 test/firefox-chatgpt-appearance.py ./singlefile-extension-firefox.zip` | Compares the live conversation with the reopened offline archive in Firefox using the same browser and window size. |
 
 On the downloaded HTML, check the first and last messages, a message from the middle, order, repeated wording from distinct messages, and the rendering of rich content. Check that the open conversation returns to its reading position after the capture.
 
-### Debug mode checkpoint, December 9, 2026
+### Debug mode checkpoint, December 11, 2026
 
-One agent implemented the one-save Firefox right-click command, permission handling, local clipboard and manual fallback, synchronous live HTML and frame/shadow snapshots, per-message history, media timing, ordering and identity evidence, pause/continue/cancel, and startup and download diagnostics. The relevant code and Firefox test are in the file map below. Version 1.44.1.8 is **under test**. The public downloads and checked-in runtime still serve 1.44.1.7. Build the runtime before testing the source checkpoint.
+**Version 1.44.1.8 is under test.** The source includes the debug command. The checked-in runtime and downloads still provide 1.44.1.7. Rebuild before testing. Keep Google Drive and Dropbox as SingleFile shipped them. The background download module matches SingleFile 1.44.1 and the 1.44.1.7 installer. No personal account information is needed to build the extension.
 
-- Firefox 160 passed the real menu, denied and granted clipboard access, two pictures in one reply, copying a late change while retaining the first snapshot, an identifier mismatch, a partial offline archive, and a disjoint-window ordering case on the first build. All 37 Node tests passed. Ordinary Firefox saves passed for a virtualized chat, a bar chart, 30 byte-identical reply images and an unavailable picture. Light and dark appearance checks passed at two widths.
-- The next build added resource-error stops, simultaneous incident queuing, and reporting when an issue recurs. The expanded Firefox test copied a report containing over 1 MiB. The extra stop after stop 4 was a real HTTP 404 for the fixture’s favicon. The test server now supplies that icon. The reserved-space, failed-resource and startup fallback cases later in this test still need verification. The interrupted 30-lazy-visualization run has no confirmed result.
-- The background download module contains inherited third-party client credentials. An automatic approval review rejected uploading that module. It is unchanged in this checkpoint. The new download hooks live in the background message dispatcher, UI error handler and foreground transfer code. Retest these hooks. Publishing new compiled files and ZIPs that contain the inherited values requires explicit authorization.
-- Resume with Node 26 and Firefox 160 or newer. Run `./build-extension.sh --keyless`, `npm test`, `npx eslint .`, then `python3 test/firefox-chatgpt-debug.py singlefile-extension-firefox.zip`. Run the remaining Firefox regressions. Confirm cancellation releases the job and recopy preserves the first snapshot. After verification, update the README download URLs, rebuild both packages with that README, refresh both versioned and unversioned ZIP pairs, and verify the actual Firefox download and GitHub CI. Never link Alfredo to the source ZIP in a reply.
+Node.js 26.15.0 passed all 40 tests and ESLint. Firefox 160 passed the complete debug suite on a fresh package, including automatic and manual clipboard copying, a report larger than one mebibyte, an empty message, two failed pictures in one reply, a late graphic, changed identifiers, uncertain message order, an empty reserved space, a missing resource, a rejected save and the separate startup report. The tests reopened partial and reordered archives and checked that a diagnostic report stayed outside the saved conversation.
+
+The remaining work is to finish the ordinary capture and appearance tests, update the README download addresses, replace this checkpoint with results, then follow [Refresh the public downloads](README-BUILD.md#refresh-the-public-downloads). Test both packages and verify the published Firefox ZIP. Use a single agent on main. In replies to Alfredo, link only the Firefox installer. If automatic approval blocks publishing, stop and tell Alfredo which operation failed.
 
 ### Horizontal divider verification for version 1.44.1.7, December 8, 2026
 
@@ -266,7 +267,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `.github/FUNDING.yml` | Upstream funding links recognized by GitHub. |
 | `.github/ISSUE_TEMPLATE/bug_report.md` | GitHub template for reporting a reproducible defect. |
 | `.github/ISSUE_TEMPLATE/feature_request.md` | GitHub template for proposing a feature. |
-| `.github/workflows/ci.yml` | Installs dependencies, lints, tests, builds, and checks committed output and package invariants. Uses the packaged Firefox add-on to test delayed graphics, detached frames, fading pictures within replies, missing images, the size and color of HTML chart bars, archived colors and the painted thickness of dividers. Runs the pinned upstream functional suite with the fork’s archive identity assertion. |
+| `.github/workflows/ci.yml` | Installs dependencies, lints, tests, builds, and checks committed output and package invariants. Uses the packaged Firefox add-on to test debug reports, delayed graphics, detached frames, fading pictures within replies, missing images, the size and color of HTML chart bars, archived colors and the painted thickness of dividers. Runs the pinned upstream functional suite with the fork’s archive identity assertion. |
 | `.github/workflows/publish.yml` | Inherited Firefox publishing workflow with credential checks, validation and store-submission steps. |
 
 ### Firefox translations
@@ -297,7 +298,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | File | Purpose |
 | --- | --- |
 | `src/index.js` | Public bridge for injecting capture scripts and obtaining page data with the extension fetch adapters. |
-| `src/core/common/download.js` | Shared page-delivery code for foreground saving, sharing and transfer to the background. |
+| `src/core/common/download.js` | Handles foreground saves, sharing and transfers to the background. Reports failed transfers before retrying in smaller pieces during a debug save. |
 | `src/core/content/content-bootstrap.js` | Initializes per-tab state, handles autosave lifecycle and shortcuts, and recognizes saved pages. |
 | `src/core/content/content-frames.js` | Registers extension fetch support in page frames. Routes direct capture to the identified renderer on demand and reports fades for the tab fallback. |
 | `src/core/content/content.js` | Handles save and capture messages in the top-level tab, gathers capture input, calls SingleFile and handles progress or cancellation. |
@@ -325,7 +326,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `src/core/bg/editor.js` | Opens editor tabs and transfers archived contents and editing options to them. |
 | `src/core/bg/external-capture-permissions.js` | Tracks consent requests for external capture clients and validates responses from the options UI. |
 | `src/core/bg/external-messages.js` | Handles supported external commands and constructs capture settings for integrations. |
-| `src/core/bg/index.js` | Background entry point that routes extension messages to their modules. |
+| `src/core/bg/index.js` | Routes extension messages. Keeps debug saves open until the reader has handled any download error. |
 | `src/core/bg/requests.js` | Enables referrer handling for resource fetch retries. |
 | `src/core/bg/sync-storage.js` | Splits settings over sync-storage quotas and reassembles them on reads. |
 | `src/core/bg/tabs-data.js` | Stores persistent and temporary per-tab settings across extension tab events. |
@@ -336,7 +337,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 
 | File | Purpose |
 | --- | --- |
-| `src/ui/bg/index.js` | Coordinates toolbar, menu and progress updates for background jobs. |
+| `src/ui/bg/index.js` | Coordinates toolbar, menu and progress updates. Tracks reports while a debug save is in progress. |
 | `src/ui/bg/ui-archive.js` | Displays stored archive items and handles item operations in the archive UI. |
 | `src/ui/bg/ui-batch-save-urls.js` | Manages the URL input list, profiles and batch-save controls. |
 | `src/ui/bg/ui-button.js` | Maps toolbar clicks to save or cancel and updates button appearance as a job progresses. |
@@ -384,7 +385,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `src/lib/s3/s3.js` | S3-compatible storage upload implementation. |
 | `src/lib/single-file/background.js` | Registers the engine's background message handlers for fetches, frames and deferred-resource timers. |
 | `src/lib/single-file/browser-polyfill/chrome-browser-polyfill.js` | Provides the subset of promise-based extension APIs needed on compatible chrome.* implementations. |
-| `src/lib/single-file/core/bg/scripts.js` | Loads and injects capture scripts and frame scripts into a target tab. |
+| `src/lib/single-file/core/bg/scripts.js` | Loads capture scripts in the tab and its frames. Passes injection failures to the debug command. |
 | `src/lib/single-file/fetch/bg/fetch.js` | Performs background resource fetches and handles request headers and retries. |
 | `src/lib/single-file/fetch/content/content-fetch.js` | Fetch adapter and request/response transport for content scripts and frames. |
 | `src/lib/single-file/frame-tree/bg/frame-tree.js` | Relays frame-tree messages and frame options between a tab's frames. |
@@ -466,8 +467,9 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `test/fixtures/chatgpt-renderer-content.html` | Supplies covered, late and empty drawings and a 30-chart variation with distinct colors. |
 | `test/fixtures/chatgpt-graphic-colors.html` | Supplies charts with full-graphic fades and deliberately translucent colors, including nested renderers and a separately positioned frame. |
 | `test/firefox-chatgpt.py` | Runs the packaged extension against isolated HTTPS conversation fixtures and checks keyboard and toolbar saves, message order, recovery, and the ownership, placement and offline display of uploads, generated images and inline graphics. Checks graphic placement and color after reopening the file offline, including all 30 late-mounted charts and separate checks of the embedded PNG and its displayed opacity. |
-| `test/firefox-chatgpt-debug.py` | Exercises the real Firefox context menu, clipboard permissions, evidence snapshots, cancellation, continuation and the offline result. |
+| `test/firefox-chatgpt-debug.py` | Exercises the real Firefox context menu, clipboard permissions, evidence snapshots, cancellation, continuation, archive resource errors, a refused WebDAV write, startup errors and the offline result. |
 | `test/firefox-chatgpt-appearance.py` | Compares the chat's live appearance with the reopened offline archive, measures divider pixels in both themes and checks for unwanted interface elements. |
+| `test/chatgpt-debug.test.js` | Tests simultaneous failures, an issue that returns after recovery and cancellation with another report waiting. |
 | `test/domain-profile-menu.test.js` | Verifies that the selected profile shown in a context menu follows the active domain. |
 | `test/fetch-headers.test.js` | Checks parsing of response headers returned by the extension fetch transport. |
 | `test/fetch-referrer-retry.test.js` | Exercises the retry decision and referrer bookkeeping for failing resource requests. |

@@ -74,6 +74,21 @@ def report_state(report):
     return json.loads(report.split("\n\nFull live page HTML at the stop\n\n", 1)[0].split("\n\n", 1)[1])
 
 
+def change_test_destination(driver, extension_id, settings):
+    with driver.context("chrome"):
+        options = driver.execute_script('return WebExtensionPolicy.getByID(arguments[0]).getURL("src/ui/pages/options.html")', extension_id)
+    driver.get(options)
+    result = driver.execute_async_script("""
+        const profile = arguments[0], done = arguments[arguments.length - 1];
+        (async () => {
+            const {DEFAULT_PROFILE_NAME: profileName} = await browser.runtime.sendMessage({method: "config.getConstants"});
+            await browser.runtime.sendMessage({method: "config.updateProfile", profileName, profile});
+            return "updated";
+        })().then(done, error => done(String(error)));
+    """, settings)
+    assert result == "updated", result
+
+
 def main():
     package = Path(sys.argv[1]).resolve(strict=True)
     with tempfile.TemporaryDirectory() as work:
@@ -85,7 +100,7 @@ def main():
         # SingleFile also requests the default site icon when it assembles the archive.
         resources = {"/favicon.ico": ("image/png", Path(__file__).with_name("fixtures").joinpath("chatgpt-upload.png").read_bytes())}
         with common["start_server"](root, fixture, resources) as server, common["start_browser"](downloads) as driver:
-            driver.install_web_extension(str(package), permanent=False)
+            extension_id = driver.install_web_extension(str(package), permanent=False).id
             url = f"https://chatgpt.com:{server.server_port}" + common["CHAT"]
             driver.get(url)
             driver.execute_script('document.querySelector("main").insertAdjacentHTML("beforeend", \'<section data-testid="conversation-turn-3" data-turn="user" style="height:25px"></section>\')')
@@ -185,17 +200,32 @@ def main():
 
             driver.get(url)
             driver.execute_script("""
-                const p = document.querySelector("section p");
-                p.style.backgroundImage = "url(/missing-archive-texture.png)";
+                document.querySelector("section p").insertAdjacentHTML("beforeend",
+                    '<img src="/missing-archive-image.png" alt="Unavailable ordinary illustration" width="32" height="32">');
             """)
             start(driver)
             stop(driver, 1)
             state = report_state(clipboard(driver))
             assert state["reason"] == "archive-resource", state["reason"]
-            assert state["details"]["url"].endswith("/missing-archive-texture.png")
+            assert state["details"]["url"].endswith("/missing-archive-image.png")
             button(driver, "Cancel").click()
             WebDriverWait(driver, 10).until(lambda d: not d.find_elements(By.CSS_SELECTOR, "singlefile-conversation-debug"))
             print("Passed: resource failure during HTML preparation", flush=True)
+
+            # The loopback server rejects WebDAV writes and never contacts an account.
+            change_test_destination(driver, extension_id, {"saveWithWebDAV": True, "webDAVURL": f"https://chatgpt.com:{server.server_port}/refused/"})
+            driver.get(url)
+            previous_files = set(downloads.glob("*.html"))
+            start(driver)
+            stop(driver, 1)
+            state = report_state(clipboard(driver))
+            assert state["reason"] == "Firefox reported a save error" and "WebDAV" in state["message"], state["message"]
+            assert state["phase"] == "Saving the completed HTML file"
+            button(driver, "Continue").click()
+            WebDriverWait(driver, 10).until(lambda d: not d.find_elements(By.CSS_SELECTOR, "singlefile-conversation-progress"))
+            assert set(downloads.glob("*.html")) == previous_files
+            change_test_destination(driver, extension_id, {"saveWithWebDAV": False})
+            print("Passed: a rejected download destination pauses the job before cleanup", flush=True)
 
             driver.get(url)
             start(driver)

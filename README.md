@@ -49,11 +49,14 @@ ChatGPT fades some illustrations into view as you scroll. The extension saves th
 
 Version 1.44.1.8 is under test. The public Firefox download still provides version 1.44.1.7.
 
-1. Open the conversation in Firefox. Right-click a blank area of the page and choose **Llaquetian Get Single File → Save conversation in debug mode**. This command applies to one save.
-2. Allow Firefox to copy text to the clipboard when it asks. At each capture problem, the extension pauses and copies a numbered report. The panel tells you when you can paste it. If Firefox denies automatic copying, press **Copy report**. If Firefox still prevents copying, the panel selects the report so you can press **Ctrl+C**.
-3. Paste or keep the report before pressing **Continue**. The next stop can replace the clipboard. If a graphic changes while the capture is paused, **Copy report** adds the observations and their times to the original snapshot. **Cancel** ends the capture. After an error that prevents further collection, **Continue** lets the extension finish with the messages it could verify.
+1. Right-click a blank area of the open conversation in Firefox. Choose **Llaquetian Get Single File → Save conversation in debug mode**. Debug mode applies to this save only. The toolbar button and keyboard shortcut still run an ordinary save.
+2. Allow Firefox to copy text to the clipboard when it asks. At each capture problem, the extension pauses and copies a numbered report. The panel tells you when you can paste the report. If you decline permission, click **Copy report**. If Firefox still prevents copying, the panel selects the report so you can press **Ctrl+C**.
+3. **Paste the report somewhere private before pressing Continue.** The next stop can replace the clipboard. If a graphic changes during the pause, click **Copy report** again to include the new observations and their times alongside the original snapshot.
+4. Choose **Continue** to resume or **Cancel** to end the capture. If the extension can no longer verify which messages belong to the conversation, **Continue** lets it finish with the messages it could verify.
 
-The report contains the live page HTML, which can include conversation text, sidebar titles and other private information visible to Firefox. The extension keeps diagnostics local. You decide what to share. The downloaded conversation is a separate file.
+If Firefox cannot start the capture, the extension opens a separate report tab with the error and as much of the page as Firefox lets it read.
+
+Reports stay on your computer unless you share them. **Review a report before sharing it.** The full page HTML can include private messages, sidebar titles, unsent drafts and links to private files. The extension leaves the report out of the saved conversation.
 
 ## About the Author
 
@@ -141,9 +144,10 @@ The build uses the dependency lockfile and Rollup. It produces `singlefile-exten
 
 #### Running the Firefox tests
 
-The end-to-end tests drive Firefox's actual toolbar and open the downloaded HTML. They require Python, Selenium 4.54 or later, OpenSSL, Firefox and geckodriver 0.37.1 or later. They serve synthetic conversations on the loopback interface in a disposable profile. The scroll suite includes an `attachments` case that checks which message owns each uploaded picture, its order, and its offline display. The appearance suite compares live and offline colors, type and element positions in both themes and at two window widths. [Scroll and recovery tests](test/firefox-chatgpt.py) · [Appearance tests](test/firefox-chatgpt-appearance.py).
+The end-to-end tests use Firefox’s toolbar, keyboard shortcuts and right-click menu, then open the downloaded HTML. The [debug tests](test/firefox-chatgpt-debug.py) use the system clipboard and replace its contents with synthetic reports. They require Python, Selenium 4.54 or later, OpenSSL, Firefox and geckodriver 0.37.1 or later. They serve synthetic conversations on the loopback interface in a disposable profile. The scroll suite includes an `attachments` case that checks which message owns each uploaded picture, its order, and its offline display. The appearance suite compares live and offline colors, type and element positions in both themes and at two window widths. [Scroll and recovery tests](test/firefox-chatgpt.py) · [Appearance tests](test/firefox-chatgpt-appearance.py).
 
 ```sh
+python3 test/firefox-chatgpt-debug.py singlefile-extension-firefox.zip
 python3 test/firefox-chatgpt.py singlefile-extension-firefox.zip
 python3 test/firefox-chatgpt-appearance.py singlefile-extension-firefox.zip
 ```
@@ -226,6 +230,7 @@ Both 500-message downloads preserved seven 60-paragraph replies and four identic
 
 | Source | Responsibility |
 | --- | --- |
+| [Diagnostic reports](src/core/content/chatgpt-debug.js) | Preserves the live page and earlier message history at each problem during a debug capture. |
 | [Conversation collector](src/core/content/chatgpt-conversation.js) | Site recognition, scrolling, message identity, order checks and recovery |
 | [Archive appearance](src/core/content/chatgpt-appearance.js) | Copies the mounted conversation, its presentation and available media into the offline document |
 | [Image attachments](src/core/content/chatgpt-attachments.js) | Recognizes uploaded pictures and image files, reads their available sources, and places them above their own prompt |
