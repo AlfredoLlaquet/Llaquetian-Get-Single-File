@@ -89,6 +89,11 @@ def change_test_destination(driver, extension_id, settings):
     assert result == "updated", result
 
 
+def open_conversation_with_empty_message(driver, url):
+    driver.get(url)
+    driver.execute_script('document.querySelector("main").insertAdjacentHTML("beforeend", \'<section data-testid="conversation-turn-3" data-turn="user" style="height:25px"></section>\')')
+
+
 def main():
     package = Path(sys.argv[1]).resolve(strict=True)
     with tempfile.TemporaryDirectory() as work:
@@ -102,8 +107,7 @@ def main():
         with common["start_server"](root, fixture, resources) as server, common["start_browser"](downloads) as driver:
             extension_id = driver.install_web_extension(str(package), permanent=False).id
             url = f"https://chatgpt.com:{server.server_port}" + common["CHAT"]
-            driver.get(url)
-            driver.execute_script('document.querySelector("main").insertAdjacentHTML("beforeend", \'<section data-testid="conversation-turn-3" data-turn="user" style="height:25px"></section>\')')
+            open_conversation_with_empty_message(driver, url)
             driver.execute_script("""
                 const block = document.createElement('template');
                 block.innerHTML = '<p>' + 'q'.repeat(1024 * 1024) + ' End of the large document sample</p>';
@@ -184,6 +188,34 @@ def main():
             driver.get(ordered.as_uri())
             assert [row.text for row in driver.find_elements(By.CSS_SELECTOR, "article p")] == ["First verified reply.", "Second verified reply."]
             print("Passed: disjoint scroll windows, proposed order and reopened archive", flush=True)
+
+            open_conversation_with_empty_message(driver, url)
+            start(driver)
+            stop(driver, 1)
+            assert report_state(clipboard(driver))["reason"] == "unready"
+            button(driver, "Continue").click()
+            stop(driver, 2)
+            final_report = clipboard(driver)
+            state = report_state(final_report)
+            assert state["reason"] == "empty" and "1 message stayed empty" in state["message"], state["message"]
+            assert 'data-testid="conversation-turn-3"' in state["previousMessages"][0]["html"]
+            assert len(state["capture"]["messagesCollected"]) == 2
+            before = set(downloads.glob("*.html"))
+            button(driver, "Continue").click()
+            partial = common["wait_for_file"](driver, downloads, before, WebDriverWait(driver, 30), "empty message")
+            driver.get(partial.as_uri())
+            assert "1 message stayed empty" in driver.find_element(By.TAG_NAME, "footer").text
+
+            # The next ordinary save of the same page must leave the report on the clipboard.
+            open_conversation_with_empty_message(driver, url)
+            before = set(downloads.glob("*.html"))
+            common["click_toolbar"](driver, extension_id)
+            normal = common["wait_for_file"](driver, downloads, before, WebDriverWait(driver, 65), "ordinary save")
+            assert clipboard(driver) == final_report
+            driver.get(normal.as_uri())
+            assert "1 message stayed empty" in driver.find_element(By.TAG_NAME, "footer").text
+            assert len(driver.find_elements(By.CSS_SELECTOR, "article")) == 2
+            print("Passed: final empty-message evidence and the next toolbar save without a pause", flush=True)
 
             driver.get(url)
             driver.execute_script("""

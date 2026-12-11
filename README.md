@@ -20,7 +20,7 @@ You’ll find **Llaquetian Get Single File** in Firefox’s **Extensions** menu.
 
 If you previously assigned your own shortcut to **Save the selected tabs or their selected contents**, Firefox keeps that choice when you update.
 
-[firefox-download]: https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Firefox-1.44.1.7.zip
+[firefox-download]: https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Firefox-1.44.1.8.zip
 
 ## Save a conversation
 
@@ -46,8 +46,6 @@ The archive follows the reply branch you have open. A different regenerated repl
 ChatGPT fades some illustrations into view as you scroll. The extension saves the original picture at full color, including any transparency in the artwork. For an interactive graphic drawn in a frame, the extension holds the graphic in view and saves a still image. Both kinds of pictures keep their place between the paragraphs. The panel counts the interactive graphics saved. If a drawing stays empty after a second visit, its place in the text is labeled and **Capture notes** records the omission. If ChatGPT never supplies an illustration, the saved reply includes its description when available. Deleted generated images keep their labels alongside the other pictures and text.
 
 ## Investigate a capture problem
-
-Version 1.44.1.8 is under test. The public Firefox download still provides version 1.44.1.7.
 
 1. Right-click a blank area of the open conversation in Firefox. Choose **Llaquetian Get Single File → Save conversation in debug mode**. Debug mode applies to this save only. The toolbar button and keyboard shortcut still run an ordinary save.
 2. Allow Firefox to copy text to the clipboard when it asks. At each capture problem, the extension pauses and copies a numbered report. The panel tells you when you can paste the report. If you decline permission, click **Copy report**. If Firefox still prevents copying, the panel selects the report so you can press **Ctrl+C**.
@@ -130,7 +128,7 @@ The GitHub project ZIP includes the built extension inside a top-level folder. A
 
 #### Building from source
 
-The corresponding source ZIP includes the capture engine, build scripts, dependency lockfile, tests, and license notices. [Download the corresponding source](https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Source-1.44.1.7.zip).
+The corresponding source ZIP includes the capture engine, build scripts, dependency lockfile, tests, and license notices. [Download the corresponding source](https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Source-1.44.1.8.zip).
 
 For a development build, use Node.js 26 with npm, Bash, and the `zip` command. Run the following in the repository root.
 
@@ -154,7 +152,7 @@ python3 test/firefox-chatgpt-appearance.py singlefile-extension-firefox.zip
 
 #### Version 1.44.1.8
 
-The page menu starts a single debug capture. Each report includes the step that failed, the live document, readable frames and open shadow roots, the messages seen while scrolling, and the archive entries collected so far. A message identity conflict includes the current and previously recorded identifiers and the elements that supplied them. An uncertain ordering includes the possible next messages and the proposed reading order. Media failures include the affected reply, timing, capture attempts and available picture or drawing state. Firefox can remove messages from the live document as you scroll. A report can include an earlier view only when the extension observed it.
+The page menu starts a single debug capture. Each report includes the step that failed, the live document, readable frames and open shadow roots, the messages seen while scrolling, and the archive entries collected so far. A message identity conflict includes the current and previously recorded identifiers and the elements that supplied them. An uncertain ordering includes the possible next messages and the proposed reading order. Media failures include the affected reply, timing, capture attempts and available picture or drawing state. When two pictures fail together, the extension records both failures immediately and shows the reports one at a time. Firefox can remove messages from the live document as you scroll. A report can include an earlier view only when the extension observed it. [Firefox debug tests](BETTER_AGENTS.md#debug-mode-verification-for-version-14418-december-11-2026).
 
 #### Version 1.44.1.7
 
