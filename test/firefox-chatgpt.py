@@ -179,7 +179,7 @@ def verify_attachments(driver, filename, origin, summary_warnings):
                     const paragraphs = [...article.querySelectorAll("p")];
                     const prompt = paragraphs.find(p => /^(?:Message \\d+|Repeat this question\\.)$/.test(p.textContent));
                     // A miniature PDF icon can remain inside its own card.
-                    const images = [...article.querySelectorAll("img")].filter(img => img.naturalWidth && !img.closest("a[href$='/notes.pdf']")).map(img => {
+                    const images = [...article.querySelectorAll("img")].filter(img => img.naturalWidth && !img.closest("a[href$='/notes.pdf'],[data-chatgpt-actions]")).map(img => {
                         const rect = img.getBoundingClientRect();
                         const above = !prompt || (img.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING) &&
                             rect.bottom <= prompt.getBoundingClientRect().top + 1;
@@ -233,8 +233,8 @@ def verify_attachments(driver, filename, origin, summary_warnings):
                     (image.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING) &&
                     userDiagram?.parentElement.textContent === "Inline diagram:  end." &&
                     quoted?.closest("p").textContent === "Quoted reply:  end of reply." &&
-                    !document.querySelector("img[alt='Upload toolbar icon']");
-            """), "A regular inline illustration moved or the upload toolbar icon was included"
+                    document.querySelectorAll("[data-chatgpt-actions] img[alt='Upload toolbar icon']").length === 1;
+            """), "A regular inline illustration moved or the upload toolbar icon left its action bar"
         assert len(notes) == 1 and "2 attached images" in notes[0].lower(), notes
         return list(range(1, len(rows) + 1))
     finally:
@@ -417,11 +417,18 @@ def verify_archive(driver, filename, origin, count, mode, summary_warnings):
             assert numbers[0] == 1, f"The collected beginning was lost: {numbers}"
     else:
         missing = {12, 20, 28, 36, 44, 47, 52, 60, 68} if mode == "mixed" else set()
-        if mode in ("empty", "gap", "tool"):
+        if mode in ("empty", "gap"):
             missing.add(10)
         numbers = [n for n in range(1, count + 1) if n not in missing]
     assert len(bodies) == len(numbers), f"Expected {len(numbers)} messages, found {len(bodies)}"
     for n, (role, _, elements) in zip(numbers, bodies):
+        if mode == "tool" and n == 10:
+            assert role == "tool" and not elements
+            assert driver.execute_script("""
+                const turn = document.querySelector("article[data-testid='conversation-turn-10']");
+                return turn.innerText.trim() == "Tool control only" && !turn.querySelector("button,[role=button]");
+            """), "The tool's visible control was lost or remained active"
+            continue
         if mode == "anonymous" and n == 10:
             assert role not in ("assistant", "user"), f"Invented speaker for anonymous message: {role}"
         else:
@@ -431,7 +438,7 @@ def verify_archive(driver, filename, origin, count, mode, summary_warnings):
             expected = []
             assert driver.execute_script("""
                 const turn = document.querySelector("article[data-testid='conversation-turn-10']");
-                return turn.innerText.trim() == "Show fixture details" && !turn.querySelector("button,[role=button],svg");
+                return turn.innerText.trim() == "Show fixture details" && !turn.querySelector("button,[role=button]") && turn.querySelectorAll("svg").length == 1;
             """), "The disclosure's visible label must survive once as static transcript text"
         if (mode == "accessories" and n == 10) or (mode == "mixed" and n in (10, 26, 42, 58)):
             expected.append("Second authored block")
@@ -454,7 +461,7 @@ def verify_archive(driver, filename, origin, count, mode, summary_warnings):
         });
     """, images), "The archived HTTPS and revoked blob images must open from embedded bytes"
     html = driver.execute_script("return document.documentElement.outerHTML")
-    for private in ("Sidebar-only text", "Unsent draft", "Foreign conversation sentinel", "Tool control only",
+    for private in ("Sidebar-only text", "Unsent draft", "Foreign conversation sentinel",
                     "Temporary answer before hydration"):
         assert private not in html, f"Unexpected content in archive: {private}"
     warnings = driver.execute_script("""

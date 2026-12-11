@@ -2,7 +2,7 @@
 
 Created and directed by **Alfredo Llaquet-Alsina**. Implemented by **ChatGPT**.
 
-Save the ChatGPT conversation you have open in desktop Firefox as **one HTML file you can read and search offline**. ChatGPT may show only a handful of messages at a time, even in a chat with hundreds. The extension scrolls to the beginning, then works its way down and copies each message while Firefox can see it. It keeps the appearance of the conversation and leaves out the sidebar, message controls and text box.
+Save the ChatGPT conversation you have open in desktop Firefox as **one HTML file you can read and search offline**. ChatGPT may show only a handful of messages at a time, even in a chat with hundreds. The extension scrolls to the beginning, then works its way down and copies each message while Firefox can see it. It keeps the appearance of the conversation, including the buttons beside each message, and leaves out the sidebar and the box where you type a new message.
 
 Alfredo Llaquet-Alsina's Firefox extension is a fork of Gildas Lormeau's SingleFile. [Visit the parent project](https://github.com/gildas-lormeau/SingleFile).
 
@@ -18,13 +18,13 @@ You’ll find **Llaquetian Get Single File** in Firefox’s **Extensions** menu.
 
 [Download for Firefox][firefox-download] to get the latest ZIP. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select the new ZIP. Refresh any open ChatGPT conversation before saving it.
 
-**Version 1.47.0.1 removes Google Drive and Dropbox as save destinations.** If a profile used either service, Firefox now saves those pages to your computer. Other destinations and capture settings stay as you configured them.
+**Version 1.47.0.2 fixes a false loading warning.** A message that consists entirely of a file or instruction reference now keeps its label and icons. Save the original conversation again to include a reference that an earlier version missed.
 
-If you use a custom filename template, the next saved file may have a different name. SingleFile now handles spaces, encoded addresses and empty template values differently.
+If you are upgrading from a version before 1.47.0.1, Firefox saves pages to your computer for profiles that previously used Google Drive or Dropbox. Other destinations and capture settings stay as you configured them. Custom filenames may change because SingleFile handles spaces, encoded addresses and empty template values differently.
 
 If you previously assigned your own shortcut to **Save the selected tabs or their selected contents**, Firefox keeps that choice when you update.
 
-[firefox-download]: https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Firefox-1.47.0.1.zip
+[firefox-download]: ./downloads/Llaquetian-Get-Single-File-Firefox-1.47.0.2.zip?raw=true
 
 ## Save a conversation
 
@@ -40,6 +40,8 @@ If a message stays empty, ChatGPT is still writing, or the extension detects a g
 ## What goes into the file
 
 The file contains the displayed exchange in reading order. It follows the chat's light or dark appearance, message alignment and spacing, typography, and prompt bubbles. Headings, code blocks, lists, tables, links and images within replies retain their place. Opening the file in a different-sized window can change where lines wrap. Its browser tab uses the conversation title. Screen readers can identify each speaker without adding extra headings to the chat.
+
+The saved conversation shows references in your prompts and controls such as **Copy**, **Edit** and **Read aloud**. Their labels and icons remain visible. Clicking these controls in the saved page does nothing. Ordinary links in a reply still work.
 
 Horizontal dividers keep their original thickness and the space above and below them. Bar charts keep their colors and the relative lengths of their bars when you resize the saved conversation.
 
@@ -100,7 +102,7 @@ Firefox supplies the computed styles of each mounted message. The collector save
 
 Some scrollable ChatGPT tables use a wider area than the surrounding paragraphs. The collector measures that area before removing the app shell and preserves the table's column constraints. It also retains styled list markers, text from CSS-generated decorations, SVG drawing styles and the proportions of images that shrink to fit a smaller window.
 
-Headings written in a message remain visible. Each message is an HTML `article` whose accessible name identifies the speaker. The page title appears in Firefox's tab. Visible disclosure summaries and collaboration-card labels become static text, including replies whose entire visible content is a short summary. Readable inline citations and attachment previews can also survive as static content. The sidebar, composer, and buttons for editing, copying, rating or opening the sources panel are omitted, together with their icons.
+Headings written in a message remain visible. Each message is an HTML `article` whose accessible name identifies the speaker. The page title appears in Firefox's tab. ChatGPT can display an entire prompt as a button. The collector copies the button’s text, icons and appearance without its command or private destination. It also collects controls that ChatGPT places beside a message. The collector checks the message body separately so the presence of a toolbar alone cannot make an empty reply appear complete. The sidebar and the box for composing a new message stay outside the archive.
 
 When Firefox lets the extension read a font's `@font-face` rules, the collector passes the font sources used in the chat to SingleFile for embedding. If the source stylesheet or font file is inaccessible, the saved page can use the next available typeface in the original font list. A different font can change where a line wraps.
 
@@ -122,7 +124,7 @@ Firefox downloads pages to your computer by default. You can choose a different 
 
 ### Build, verification, and maintenance
 
-Fork version **1.47.0.1** incorporates [SingleFile 1.47.0](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.47.0) at revision `3e2feec`, with **single-file-core 1.29.0**. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The npm version is `1.47.0-llaquetian.1`. Firefox loads the checked-in runtime from `lib/`.
+Fork version **1.47.0.2** incorporates [SingleFile 1.47.0](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.47.0) at revision `3e2feec`, with **single-file-core 1.29.0**. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The npm version is `1.47.0-llaquetian.2`. Firefox loads the checked-in runtime from `lib/`.
 
 This distribution is unsigned. A persistent installation in standard Firefox requires a Mozilla-signed build of this fork. [Mozilla's installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/).
 
@@ -132,7 +134,7 @@ The GitHub project ZIP includes the built extension inside a top-level folder. A
 
 #### Building from source
 
-The corresponding source ZIP includes the capture engine, build scripts, dependency lockfile, tests, and license notices. [Download the corresponding source](https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Source-1.47.0.1.zip).
+The corresponding source ZIP includes the capture engine, build scripts, dependency lockfile, tests, and license notices. [Download the corresponding source](./downloads/Llaquetian-Get-Single-File-Source-1.47.0.2.zip?raw=true).
 
 For a development build, use Node.js 26 with npm, Bash, and the `zip` command. Run the following in the repository root.
 
@@ -150,9 +152,14 @@ The end-to-end tests use Firefox’s toolbar, keyboard shortcuts and right-click
 
 ```sh
 python3 test/firefox-chatgpt-debug.py singlefile-extension-firefox.zip
+python3 test/firefox-chatgpt-controls.py singlefile-extension-firefox.zip
 python3 test/firefox-chatgpt.py singlefile-extension-firefox.zip
 python3 test/firefox-chatgpt-appearance.py singlefile-extension-firefox.zip
 ```
+
+#### Version 1.47.0.2
+
+The extension used to discard buttons before deciding whether a message had finished loading. A prompt containing only a reference could disappear, and a longer prompt could lose words without triggering a warning. The extension now saves visible message controls as inactive copies. The [Firefox test](test/firefox-chatgpt-controls.py) reopens a saved conversation offline, compares text, icons, dimensions and colors with the original, then clicks the copies to check that they have no effect.
 
 #### Version 1.47.0.1
 

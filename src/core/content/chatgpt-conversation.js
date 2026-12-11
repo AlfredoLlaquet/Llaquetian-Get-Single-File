@@ -3,6 +3,7 @@
 /* global document, URL */
 
 import { newArchive, snapshot } from "./chatgpt-appearance.js";
+import { adjacentControls, TURN } from "./chatgpt-controls.js";
 
 import { conversationVisualizations } from "./chatgpt-visualizations.js";
 import { replyMediaLoading } from "./chatgpt-generated-images.js";
@@ -442,7 +443,7 @@ function unfinishedMessage(node) {
 // The failed visual snapshot must not discard the other messages in the conversation.
 function plainSnapshot(entry, archive) {
 	const doc = entry.node.ownerDocument;
-	const omit = "script,style,noscript,template,button,form,nav,aside,[role='button'],[role='toolbar'],[role='progressbar'],[hidden],[inert],[aria-hidden='true'],.sr-only,[data-message-attribution],[data-message-content-controls]";
+	const omit = "script,style,noscript,template,textarea,select,dialog:not([open]),[hidden],.sr-only,[data-message-attribution]";
 	const walker = doc.createTreeWalker(entry.node, doc.defaultView.NodeFilter.SHOW_TEXT);
 	const range = doc.createRange();
 	let text = "", group;
@@ -620,6 +621,11 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 	function invalidate(source) {
 		lastMutation = now();
 		let node = source.nodeType == 1 ? source : source.parentElement;
+		// A toolbar or disclosure can arrive outside the message after we first read it.
+		if (node && !node.closest(UNITS)) {
+			const turn = node.closest(TURN);
+			turn?.querySelectorAll(UNITS).forEach(unit => scanned.delete(unit));
+		}
 		while (node && node != root) {
 			scanned.delete(node);
 			node = node.parentElement;
@@ -634,7 +640,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 			"aria-label", "data-testid", "data-message-id", "data-turn-id", "data-turn", "data-content-search-unit-key", "data-chatgpt-search-unit-key",
 			"data-chatgpt-search-message-ids", "data-talvt-turn-state", "data-image-status", "data-state", "data-markdown-media-loading",
 			"data-visualization-frame-anchor", "data-response-widget-pending", "data-response-body", "data-internal-render-app-block-state", "inert",
-			"hidden", "class", "alt", "title"] });
+			"hidden", "class", "alt", "title", "data-prompt-link-label", "aria-expanded", "checked", "open", "selected"] });
 
 	async function settle(minimum = 130) {
 		const start = now();
@@ -770,7 +776,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 					try {
 						copy = await snapshot(entry, archive, blobs, signal, record, marks, projections, debug && ((message, source, error) =>
 							debugStop("media-read", message, { entry, watch: true, occurrence: JSON.stringify(["media", key, source, message]),
-								details: { source, exception: String(error), stack: error?.stack } })));
+								details: { source, exception: String(error), stack: error?.stack } })), adjacentControls(node, UNITS));
 					} catch (error) {
 						signal?.throwIfAborted();
 						await announce("render", "A message could not be copied in its original format. Capture is continuing with the available content.",

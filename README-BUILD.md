@@ -37,4 +37,4 @@ cp singlefile-extension-firefox.zip downloads/Llaquetian-Get-Single-File-Firefox
 cp singlefile-extension-source.zip downloads/Llaquetian-Get-Single-File-Source.zip
 ```
 
-Commit the packages with the source, runtime and documentation they contain. Verify the versioned files on `development`, including the installer in Firefox. Keep the README download addresses on `main` so they continue to serve the tested version after promotion. When promotion is authorized, fast-forward `main` to the verified commit on `development`. Follow **Download for Firefox** in the published README and compare the download with the installer you tested.
+Commit the packages with the source, runtime and documentation they contain. Verify the versioned files on `development`, including the installer in Firefox. Use relative README links to the versioned files in `./downloads/` with `?raw=true` appended. GitHub then serves the tested ZIP from the branch the reader is viewing. When promotion is authorized, fast-forward `main` to the verified commit on `development`. Follow **Download for Firefox** in the published README and compare the download with the installer you tested.

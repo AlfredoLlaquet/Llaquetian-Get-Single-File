@@ -3,7 +3,7 @@
 /* global URL */
 
 import { blobDataURL, copyUserAttachments, readImage } from "./chatgpt-attachments.js";
-
+import { CONTROL, controlKind, isActionArea, staticControl } from "./chatgpt-controls.js";
 import { generatedImageStatus, generatedImageTile, REPLY_IMAGE_COMPONENT, REPLY_IMAGE_COVER } from "./chatgpt-generated-images.js";
 import { nativeVisualization, visualizationMarker } from "./chatgpt-visualizations.js";
 
@@ -37,16 +37,12 @@ async function inlineBlob(url, doc, image, signal, mediaError) {
 const MEDIA = "img[src],picture img,video,audio,math,svg,canvas";
 const DISCARD = [
 	"script", "style", "link", "meta", "base", "template", "noscript", "object", "embed", "iframe", "frame",
-	REPLY_IMAGE_COVER, "input", "select", "textarea", "nav", "dialog", "[role='dialog']", "[role='navigation']", "animate", "set", "animateMotion", "animateTransform",
-	"[hidden]", "[inert]", "[role='toolbar']", "[role='progressbar']", "[role='status']", "[role='menu']",
-	"[data-message-content-controls]", "[data-message-attribution]", ":is(h1,h2,h3,h4,h5,h6)[data-conversation-role]",
-	".sr-only:not(.katex-mathml)", "[data-testid$='turn-action-button']", "[data-testid='collapsible-user-message-toggle']"
+	REPLY_IMAGE_COVER, "input[type='hidden']", "dialog:not([open])", "animate", "set", "animateMotion", "animateTransform",
+	"[hidden]", "[data-message-attribution]", ":is(h1,h2,h3,h4,h5,h6)[data-conversation-role]", ".sr-only:not(.katex-mathml)"
 ].join(",");
-const STATIC_BUTTON_CONTENT = "img,video,audio,canvas,math,svg[role='img'],svg[aria-label]";
 const DIVIDER = "hr,[role='separator']:empty,[data-d-component='divider'],[data-w-component='divider']";
-const ANSWER_DISCLOSURE = "[data-streaming-response-group] [data-item-anchor][data-dimension][data-clip] button[aria-expanded]";
-const AUTHORED = "[data-message-author-role],[data-user-message-bubble],[data-response-body],[data-assistant-markdown],[data-markdown-text-style],.markdown";
-const STATIC_PREVIEW = "[data-testid='codex-collaboration-inline'] li button[aria-label],[data-testid*='citation'],[data-testid*='attachment']";
+const STATIC_MEDIA = "img,video,audio,canvas,math,svg[role='img'],svg[aria-label]";
+const ACTION_AREA = "[data-chatgpt-actions]";
 const CITATION_PILL = "[data-testid='webpage-citation-pill']";
 const SVG = "http://www.w3.org/2000/svg";
 const ARCHIVES = new WeakMap();
@@ -335,7 +331,7 @@ function authoredSize(source, style, dimension, logicalDimension, component) {
 	return inline && (/var\(/i.test(inline) ? style.getPropertyValue(dimension) : inline);
 }
 
-function appearance(source, target, context, math, citation) {
+function appearance(source, target, context, math, citation, control, insideControl) {
 	const style = getStyle(source, context), properties = new Map();
 	addProperties(properties, style, TEXT);
 	addProperties(properties, style, BOX);
@@ -437,6 +433,21 @@ function appearance(source, target, context, math, citation) {
 			addProperties(properties, style, ["position", "inset"]);
 		}
 	}
+	if (insideControl) {
+		addProperties(properties, style, ["text-overflow", "max-height", "overflow-x", "overflow-y", "translate", "transform", "transform-origin", "accent-color"]);
+		if (style.position == "relative" || style.position == "absolute") {
+			addProperties(properties, style, ["position", "inset"]);
+		}
+		if (control == "control") {
+			addProperties(properties, style, ["height", "margin-left", "margin-right"]);
+			if (!properties.has("width") && style.width != "auto") {
+				properties.set("width", style.width);
+			}
+			if (source.matches("button,input,textarea,select") && style.display == "inline") {
+				properties.set("display", "inline-block");
+			}
+		}
+	}
 	if (style.display == "list-item" && source.matches("[data-message-role]")) {
 		properties.set("display", "block"); // The transcript list itself supplies no message numbering.
 	}
@@ -471,12 +482,14 @@ function allowedURL(value, base, resource) {
 	} catch { /* Discard an invalid URL. */ }
 }
 
-function cleanAttributes(source, target) {
+function cleanAttributes(source, target, insideControl) {
 	for (const attr of Array.from(target.attributes)) {
 		const name = attr.name.toLowerCase();
 		// All visual style comes from the resolved rules. Never copy page-authored CSS, event
 		// handlers, iframe sources, form submissions, download tracking or editable state.
-		if (name == "style" || name == "class" || name.startsWith("on") ||
+		if (name == "style" || name == "class" || name.startsWith("on") || name == "accesskey" ||
+			insideControl && (["target", "download", "for", "command", "commandfor", "popovertargetaction", "aria-controls", "aria-expanded", "aria-pressed"].includes(name) ||
+				source.matches("a,area") && ["href", "xlink:href"].includes(name)) ||
 			["autofocus", "autoplay", "contenteditable", "form", "action", "formaction", "srcdoc", "srcset", "ping", "tabindex", "nonce", "is", "popovertarget", "aria-busy", "xml:base"].includes(name) ||
 			(name.startsWith("data-") && !/^(data-testid|data-message-id|data-message-author-role|data-user-message-bubble|data-assistant-markdown|data-response-body)$/.test(name))) {
 			target.removeAttributeNode(attr);
@@ -493,7 +506,7 @@ function cleanAttributes(source, target) {
 	}
 }
 
-function copyNode(source, context, insideMath = false, insideCitation = false) {
+function copyNode(source, context, insideMath = false, insideCitation = false, insideControl = false) {
 	const { archive, state, images, blobs, signal } = context;
 	if (source.nodeType == 3) {
 		return archive.createTextNode(source.data);
@@ -512,7 +525,7 @@ function copyNode(source, context, insideMath = false, insideCitation = false) {
 		const native = nativeVisualization(source);
 		if (native || source.matches("canvas") || !source.querySelector("iframe") && source.querySelector("canvas")) {
 			context.visualMarks.delete(source);
-			const fallback = copyNode(source, context, insideMath, insideCitation);
+			const fallback = copyNode(source, context, insideMath, insideCitation, insideControl);
 			context.visualMarks.set(source, index);
 			if (fallback) {
 				marker.append(fallback);
@@ -534,14 +547,13 @@ function copyNode(source, context, insideMath = false, insideCitation = false) {
 	if (source.matches(DISCARD)) {
 		return;
 	}
-	if (source.matches("[role='group']") && source.querySelector("[data-testid$='turn-action-button']") && !source.querySelector(AUTHORED)) {
-		return;
-	}
+	const control = controlKind(source);
+	insideControl ||= !!control;
 	const math = insideMath || source.matches("math,.katex,.katex-display");
 	const citation = insideCitation || source.matches(CITATION_PILL);
 	// ChatGPT marks visible decorative dividers as hidden from screen readers.
-	if (source.getAttribute("aria-hidden") == "true" && !math && !source.matches(DIVIDER) &&
-		!source.matches(STATIC_BUTTON_CONTENT) && !source.querySelector(STATIC_BUTTON_CONTENT) && !context.visualParents.has(source)) {
+	if (source.getAttribute("aria-hidden") == "true" && !insideControl && !math && !source.matches(DIVIDER) &&
+		!source.matches(STATIC_MEDIA) && !source.querySelector(STATIC_MEDIA + "," + CONTROL) && !context.visualParents.has(source)) {
 		return;
 	}
 	if (source.matches("picture > source")) {
@@ -555,29 +567,33 @@ function copyNode(source, context, insideMath = false, insideCitation = false) {
 	if (!definition && (style.display == "none" || style.visibility != "visible")) {
 		return;
 	}
-	const button = source.matches("button,[role='button']");
-	if (button && !source.matches(ANSWER_DISCLOSURE + "," + STATIC_PREVIEW) &&
-		!(source.closest(AUTHORED) && source.querySelector(STATIC_BUTTON_CONTENT)) && !context.visualParents.has(source)) {
-		return;
+	const target = control ? staticControl(source, archive, control == "group") :
+		source.localName == "article" ? archive.createElement("div") : archive.importNode(source, false);
+	if (!control) {
+		cleanAttributes(source, target, insideControl);
 	}
-	const target = button || source.localName == "form" || source.localName == "article" ?
-		archive.createElement(button ? "span" : "div") : archive.importNode(source, false);
-	if (target.localName != source.localName) {
-		for (const name of ["id", "lang", "dir", "title", "aria-label"]) {
-			if (source.hasAttribute(name)) {
-				target.setAttribute(name, source.getAttribute(name));
+	if (source.matches("video[controls],audio[controls]")) {
+		target.inert = true;
+	}
+	if (isActionArea(source)) {
+		target.setAttribute("data-chatgpt-actions", "");
+	}
+	if (control) {
+		target.setAttribute("data-chatgpt-control", "");
+	}
+	if (!source.matches("input,textarea,select")) {
+		for (const child of source.childNodes) {
+			if (source.localName == "details" && !source.open && child != source.querySelector("summary")) {
+				continue;
+			}
+			const copy = copyNode(child, context, math, citation, insideControl);
+			if (copy) {
+				target.append(copy);
 			}
 		}
 	}
-	cleanAttributes(source, target);
-	if (button) {
-		target.removeAttribute("role");
-	}
-	for (const child of source.childNodes) {
-		const copy = copyNode(child, context, math, citation);
-		if (copy) {
-			target.append(copy);
-		}
+	if (control && source.hasAttribute("data-prompt-link-label") && !target.textContent.trim()) {
+		target.append(source.getAttribute("data-prompt-link-label"));
 	}
 	if (source.matches(REPLY_IMAGE_COMPONENT) && !target.querySelector("img[src]") && !target.textContent.trim()) {
 		const label = source.querySelector(":scope > img")?.alt;
@@ -619,7 +635,7 @@ function copyNode(source, context, insideMath = false, insideCitation = false) {
 			}
 		}
 	}
-	appearance(source, target, context, math, citation);
+	appearance(source, target, context, math, citation, control, insideControl);
 	return target;
 }
 
@@ -686,7 +702,16 @@ function positionProjectedStills(context) {
 	}
 }
 
-export async function snapshot(entry, archive, blobs, signal, previous, visualMarks, projections = new Map(), mediaError) {
+// Do not let a Copy button or its icon conceal a genuinely empty message.
+// A reference inside the prompt, however, can be the entire message.
+function messageText(node) {
+	if (node.nodeType == 3 || !node.querySelector(ACTION_AREA)) {
+		return node.textContent;
+	}
+	return Array.from(node.childNodes, child => child.nodeType == 1 && child.matches(ACTION_AREA) ? "" : messageText(child)).join("");
+}
+
+export async function snapshot(entry, archive, blobs, signal, previous, visualMarks, projections = new Map(), mediaError, adjacent) {
 	const state = ARCHIVES.get(archive);
 	const context = { archive, state, blobs, signal, turn: entry.node, win: state.doc.defaultView, styles: new WeakMap(), tableStyles: new WeakMap(),
 		mediaError, images: [], omitted: new Set(), missingReplyPictures: 0, missingAttachments: 0, pendingAttachments: 0, removedImages: 0, statusLength: 0, visualMarks, visualParents: new Set(),
@@ -699,8 +724,9 @@ export async function snapshot(entry, archive, blobs, signal, previous, visualMa
 	// Copy styles, nodes and canvas bytes synchronously from one mounted version of the message.
 	const uploads = entry.role == "user" && copyUserAttachments(entry.node, context, previous);
 	const copy = copyNode(entry.node, context);
-	const textLength = Math.max(0, (copy?.textContent.trim().length || 0) - context.statusLength);
-	if (!uploads && (!copy || !textLength && !context.removedImages && !visualMarks.size && !copy.matches(MEDIA) && !copy.querySelector(MEDIA))) {
+	const textLength = Math.max(0, (copy ? messageText(copy).trim().length : 0) - context.statusLength);
+	const mediaCount = copy ? Array.from(copy.querySelectorAll(MEDIA + ",input[inert]")).filter(media => !media.closest(ACTION_AREA)).length : 0;
+	if (!uploads && (!copy || !textLength && !context.removedImages && !visualMarks.size && !copy.matches(MEDIA) && !mediaCount)) {
 		return;
 	}
 	const article = archive.createElement("article");
@@ -712,6 +738,15 @@ export async function snapshot(entry, archive, blobs, signal, previous, visualMa
 	if (entry.identity) {
 		article.setAttribute("data-message-id", entry.identity);
 	}
+	function appendControls(blocks) {
+		for (const block of blocks || []) {
+			const controls = copyNode(block, context, false, false, true);
+			if (controls) {
+				article.append(wrapColumn(block, controls, context).child);
+			}
+		}
+	}
+	appendControls(adjacent?.before);
 	if (uploads) {
 		const prompt = entry.node.querySelector("[data-user-message-bubble],[data-message-author-role='user']") || entry.node;
 		article.append(wrapColumn(prompt, uploads.group, context).child);
@@ -721,8 +756,8 @@ export async function snapshot(entry, archive, blobs, signal, previous, visualMa
 		article.classList.add(ruleClass(state, "padding-top:" + gap + ";", ":not(:first-child)"));
 	}
 	article.append(child);
+	appendControls(adjacent?.after);
 	positionProjectedStills(context);
 	await Promise.all(context.images);
-	const mediaCount = article.querySelectorAll(MEDIA).length;
-	return { article, textLength, mediaCount, missingReplyPictures: context.missingReplyPictures, removedImages: context.removedImages, attachments: uploads, missingAttachments: context.missingAttachments, pendingAttachments: context.pendingAttachments };
+	return { article, textLength, mediaCount: mediaCount + (uploads ? uploads.group.querySelectorAll(MEDIA).length : 0), missingReplyPictures: context.missingReplyPictures, removedImages: context.removedImages, attachments: uploads, missingAttachments: context.missingAttachments, pendingAttachments: context.pendingAttachments };
 }

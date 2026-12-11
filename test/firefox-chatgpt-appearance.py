@@ -222,10 +222,11 @@ def open_chat(driver, url):
 def verify_clean_archive(driver):
     report = driver.execute_script("""
         const bottom = document.body.innerText;
-        const names = ["Sidebar-only text", "Account controls", "Unsent draft", "Copy this answer",
+        const names = ["Sidebar-only text", "Account controls", "Unsent draft",
             "Scrolling to chat start", "Waiting for earlier messages to load", "Capture paused"];
         return {
             chrome: names.filter(name => bottom.includes(name)),
+            copyLabel: bottom.split("Copy this answer").length - 1,
             interactive: document.querySelectorAll("aside,nav,form,textarea,button,[role=toolbar],singlefile-conversation-progress").length,
             messages: document.querySelectorAll("article[data-message-author-role]").length,
             end: bottom.includes("Additional message 38 in the conversation."),
@@ -234,7 +235,7 @@ def verify_clean_archive(driver):
             online: navigator.onLine
         };
     """)
-    assert report == {"chrome": [], "interactive": 0, "messages": 38, "end": True,
+    assert report == {"chrome": [], "copyLabel": 1, "interactive": 0, "messages": 38, "end": True,
                       "citation": "/source-report", "decorativeDivider": "true", "online": False}, report
 
 

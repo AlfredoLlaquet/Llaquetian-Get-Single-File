@@ -91,7 +91,13 @@ def change_test_destination(driver, extension_id, settings):
 
 def open_conversation_with_empty_message(driver, url):
     driver.get(url)
-    driver.execute_script('document.querySelector("main").insertAdjacentHTML("beforeend", \'<section data-testid="conversation-turn-3" data-turn="user" style="height:25px"></section>\')')
+    # An action bar may appear before the message. Its words and icons must not count as a reply.
+    driver.execute_script("""
+        document.querySelector("main").insertAdjacentHTML("beforeend",
+            '<section data-testid="conversation-turn-3" data-turn="user" style="height:25px">' +
+            '<div data-user-message-bubble></div><div role="toolbar">' +
+            '<button><svg aria-hidden="true" width="12" height="12"></svg>Copy prompt</button></div></section>');
+    """)
 
 
 def main():
