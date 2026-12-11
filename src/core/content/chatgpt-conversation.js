@@ -2,7 +2,7 @@
 // Llaquetian Get Single File, 2026-12-01.
 /* global document, URL */
 
-import { newArchive, snapshot } from "./chatgpt-appearance.js";
+import { copyTabIcon, newArchive, snapshot } from "./chatgpt-appearance.js";
 import { adjacentControls, TURN } from "./chatgpt-controls.js";
 
 import { conversationVisualizations } from "./chatgpt-visualizations.js";
@@ -473,7 +473,7 @@ function plainSnapshot(entry, archive) {
 	}
 }
 
-export async function collectChatGPTConversation({ doc = document, signal, onProgress, onVisualProgress, onPhase, onWarning, waitIfPaused, captureRegion, captureSurface, debug } = {}) {
+export async function collectChatGPTConversation({ doc = document, signal, onProgress, onVisualProgress, onPhase, onWarning, waitIfPaused, captureRegion, captureSurface, tabIconByteLimit = 0, debug } = {}) {
 	const url = new URL(doc.location.href), win = doc.defaultView;
 	const wallTime = () => win.performance.now();
 	let pausedTime = 0, lastMutation = 0, phase;
@@ -599,6 +599,7 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 	const waitingForUploads = new Map(), delayedReplyImages = new Set();
 	let sawPermanentEmpty = false;
 	const archive = newArchive(doc, first);
+	const tabIconReady = tabIconByteLimit > 0 && copyTabIcon(doc, archive, signal, tabIconByteLimit);
 	const visuals = conversationVisualizations(doc, captureRegion, now, signal, captureSurface, debug && debugStop);
 	const replyViews = new Map(), firstReplies = new Set();
 	let sawVisualization = false, reportedVisuals, recovery = false, observedWait = EMPTY_REGION_WAIT, settledAt = now();
@@ -1101,8 +1102,10 @@ export async function collectChatGPTConversation({ doc = document, signal, onPro
 		}
 		const notes = Array.from(warnings.values());
 		appendWarnings(archive, notes);
+		const hasTabIcon = await tabIconReady;
+		signal?.throwIfAborted();
 		return { content: "<!DOCTYPE html>\n" + archive.documentElement.outerHTML, url: url.href, turnCount: ordered.length,
-			warnings: notes, visualizationCounts: reportVisuals() };
+			warnings: notes, visualizationCounts: reportVisuals(), hasTabIcon };
 	} catch (error) {
 		await debug?.error(error, "Reading the conversation");
 		throw error;

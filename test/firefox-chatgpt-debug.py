@@ -74,7 +74,7 @@ def report_state(report):
     return json.loads(report.split("\n\nFull live page HTML at the stop\n\n", 1)[0].split("\n\n", 1)[1])
 
 
-def change_test_destination(driver, extension_id, settings):
+def change_test_profile(driver, extension_id, settings):
     with driver.context("chrome"):
         options = driver.execute_script('return WebExtensionPolicy.getByID(arguments[0]).getURL("src/ui/pages/options.html")', extension_id)
     driver.get(options)
@@ -108,9 +108,7 @@ def main():
         downloads.mkdir()
         fixture = root / "conversation.html"
         fixture.write_text(FIXTURE)
-        # SingleFile also requests the default site icon when it assembles the archive.
-        resources = {"/favicon.ico": ("image/png", Path(__file__).with_name("fixtures").joinpath("chatgpt-upload.png").read_bytes())}
-        with common["start_server"](root, fixture, resources) as server, common["start_browser"](downloads) as driver:
+        with common["start_server"](root, fixture) as server, common["start_browser"](downloads) as driver:
             extension_id = driver.install_web_extension(str(package), permanent=False).id
             url = f"https://chatgpt.com:{server.server_port}" + common["CHAT"]
             open_conversation_with_empty_message(driver, url)
@@ -250,19 +248,19 @@ def main():
             driver.get(url)
             driver.execute_script("""
                 document.querySelector("section p").insertAdjacentHTML("beforeend",
-                    '<img src="/missing-archive-image.png" alt="Unavailable ordinary illustration" width="32" height="32">');
+                    '<img src="/favicon.ico" alt="Unavailable illustration inside the reply" width="32" height="32">');
             """)
             start(driver)
             stop(driver, 1)
             state = report_state(clipboard(driver))
             assert state["reason"] == "archive-resource", state["reason"]
-            assert state["details"]["url"].endswith("/missing-archive-image.png")
+            assert state["details"]["url"].endswith("/favicon.ico") and state["details"]["httpStatus"] == 404
             button(driver, "Cancel").click()
             WebDriverWait(driver, 10).until(lambda d: not d.find_elements(By.CSS_SELECTOR, "singlefile-conversation-debug"))
-            print("Passed: resource failure during HTML preparation", flush=True)
+            print("Passed: a missing picture inside a reply still pauses capture even when its address is /favicon.ico", flush=True)
 
             # The loopback server rejects WebDAV writes and never contacts an account.
-            change_test_destination(driver, extension_id, {"saveWithWebDAV": True, "webDAVURL": f"https://chatgpt.com:{server.server_port}/refused/"})
+            change_test_profile(driver, extension_id, {"saveWithWebDAV": True, "webDAVURL": f"https://chatgpt.com:{server.server_port}/refused/"})
             driver.get(url)
             previous_files = set(downloads.glob("*.html"))
             start(driver)
@@ -273,7 +271,7 @@ def main():
             button(driver, "Continue").click()
             WebDriverWait(driver, 10).until(lambda d: not d.find_elements(By.CSS_SELECTOR, "singlefile-conversation-progress"))
             assert set(downloads.glob("*.html")) == previous_files
-            change_test_destination(driver, extension_id, {"saveWithWebDAV": False})
+            change_test_profile(driver, extension_id, {"saveWithWebDAV": False})
             print("Passed: a rejected download destination pauses the job before cleanup", flush=True)
 
             driver.get(url)

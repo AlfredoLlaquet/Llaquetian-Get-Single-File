@@ -86,7 +86,6 @@ def main():
         downloads = root / "downloads"
         downloads.mkdir()
         resources = {
-            "/favicon.ico": ("image/png", Path(__file__).with_name("fixtures").joinpath("chatgpt-upload.png").read_bytes()),
             "/icons.svg": ("image/svg+xml", b'<svg xmlns="http://www.w3.org/2000/svg"><symbol id="speaker" viewBox="0 0 16 16"><path d="M1 1h14v14H1z"/></symbol></svg>')
         }
         with common["start_server"](root, path, resources) as server, common["start_browser"](downloads) as driver:

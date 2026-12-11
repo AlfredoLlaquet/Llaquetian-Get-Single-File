@@ -521,8 +521,9 @@ async function prepareChatGPTConversation(options) {
 			conversationProgress = startConversationProgress(signal, cancelSave, !!conversationDebug);
 		}
 		ui.onCollectConversation(0, options);
-		const { content, url, turnCount, warnings, visualizationCounts } = await collectChatGPTConversation({
+		const { content, url, turnCount, warnings, visualizationCounts, hasTabIcon } = await collectChatGPTConversation({
 			doc: document, signal, debug: conversationDebug,
+			tabIconByteLimit: options.saveFavicon && !options.blockImages ? (options.maxResourceSizeEnabled ? options.maxResourceSize * 1024 * 1024 : Infinity) : 0,
 			async captureSurface(node, waitForOpacity) {
 				if (node.localName == "iframe") {
 					return sendMessage({ method: "tabs.readConversationRenderer", waitForOpacity, frameId: browser.runtime.getFrameId?.(node) });
@@ -544,6 +545,8 @@ async function prepareChatGPTConversation(options) {
 		});
 		options.content = content;
 		options.url = url;
+		// With no usable icon, only this conversation save should skip the default site-icon request.
+		options.saveFavicon = hasTabIcon;
 		options.worklets = [];
 		ui.onCollectConversation(turnCount, options, true);
 		conversationProgress?.finishCollection(turnCount, warnings, visualizationCounts);

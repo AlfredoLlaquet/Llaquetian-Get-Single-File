@@ -2,7 +2,7 @@
 // Llaquetian Get Single File, 2026-12-01.
 /* global URL */
 
-import { blobDataURL, copyUserAttachments, readImage } from "./chatgpt-attachments.js";
+import { blobDataURL, copyUserAttachments, imageURL, readImage, readImageData } from "./chatgpt-attachments.js";
 import { CONTROL, controlKind, isActionArea, staticControl } from "./chatgpt-controls.js";
 import { generatedImageStatus, generatedImageTile, REPLY_IMAGE_COMPONENT, REPLY_IMAGE_COVER } from "./chatgpt-generated-images.js";
 import { nativeVisualization, visualizationMarker } from "./chatgpt-visualizations.js";
@@ -237,6 +237,43 @@ export function newArchive(doc, first) {
 		"padding-block-start:1rem;border-block-start:1px solid color-mix(in srgb,currentColor 32%,transparent);overflow-wrap:anywhere}\n");
 	includeFonts(state, style.fontFamily);
 	return archive;
+}
+
+// Read the page's declared tab icons while the conversation is being collected.
+// SingleFile otherwise guesses /favicon.ico for a freshly constructed document.
+export async function copyTabIcon(doc, archive, signal, maximumBytes) {
+	const win = doc.defaultView, candidates = new Set();
+	for (const link of doc.head?.querySelectorAll("link[rel~='icon' i][href]") || []) {
+		const url = imageURL(link.getAttribute("href").trim(), link.baseURI);
+		if (url && (!link.media || win.matchMedia(link.media).matches)) {
+			candidates.add(url);
+		}
+	}
+	const budget = win.AbortSignal.timeout(3500);
+	for (const url of candidates) {
+		if (budget.aborted || signal?.aborted) {
+			break;
+		}
+		const limits = [budget, win.AbortSignal.timeout(1500)];
+		if (signal) {
+			limits.push(signal);
+		}
+		const attempt = win.AbortSignal.any(limits);
+		try {
+			// Aborting fetch also stops a response body. Decoding the image and reading
+			// the bytes into a data URL are separate operations and can outlast the fetch.
+			const expired = new Promise(resolve => attempt.addEventListener("abort", () => resolve(), { once: true }));
+			const data = await Promise.race([expired, readImageData(doc, url, "", { signal: attempt, cache: "force-cache", maximumBytes })]);
+			if (data && !attempt.aborted) {
+				const icon = archive.createElement("link");
+				icon.rel = "icon";
+				icon.href = data;
+				archive.head.append(icon);
+				return true;
+			}
+		} catch { /* An unavailable tab icon is optional. Try the next icon the page actually declares. */ }
+	}
+	return false;
 }
 
 function getStyle(source, context) {

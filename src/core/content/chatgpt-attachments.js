@@ -12,7 +12,7 @@ const PROSE = "p,pre,code,.markdown,[data-markdown-text-style]";
 const IMAGE_FILE = /\.(avif|bmp|gif|ico|jpe?g|jfif|png|svg|webp)(?=$|[\s?#])/i;
 const FILE_EXTENSION = /\.[a-z][a-z0-9]{0,8}(?=$|[\s?#])/i;
 
-function imageURL(value, base) {
+export function imageURL(value, base) {
 	try {
 		const url = value && new URL(value, base);
 		if (url && (["https:", "http:", "blob:"].includes(url.protocol) || /^data:image\//i.test(url.href))) {
@@ -98,43 +98,7 @@ export function readImage(url, label, context) {
 		const fetchImage = async cache => {
 			const deadline = win.AbortSignal.timeout(8000);
 			const signal = context.signal ? win.AbortSignal.any([context.signal, deadline]) : deadline;
-			const response = await win.fetch(url, { signal, cache });
-			if (response.status >= 500 || response.status == 408 || response.status == 429) {
-				throw new Error("The image server returned HTTP " + response.status);
-			}
-			if (!response.ok) {
-				await context.mediaError?.("Firefox could not download a picture.", url, new Error("HTTP " + response.status));
-				return;
-			}
-			let blob = await response.blob();
-			if (!blob.size) {
-				return;
-			}
-			if (!/^image\//i.test(blob.type)) {
-				const ext = IMAGE_FILE.exec(label)?.[1] || IMAGE_FILE.exec(new URL(url).pathname)?.[1];
-				if (blob.type && !/^application\/octet-stream(?:;|$)/i.test(blob.type)) {
-					return;
-				}
-				if (ext) {
-					const type = { jpg: "jpeg", jfif: "jpeg", svg: "svg+xml", ico: "x-icon" }[ext.toLowerCase()] || ext.toLowerCase();
-					blob = blob.slice(0, blob.size, "image/" + type);
-				}
-			}
-			// Some signed file URLs return a login page or non-image bytes. Check the browser can
-			// actually display the result before substituting it for an available preview.
-			const probe = doc.createElement("img");
-			const objectURL = win.URL.createObjectURL(blob);
-			try {
-				probe.src = objectURL;
-				await probe.decode();
-				if (!/^image\//i.test(blob.type)) {
-					return mountedPixels(probe);
-				}
-				return await blobDataURL(blob, win);
-			} catch (error) {
-				await context.mediaError?.("Firefox could not decode a downloaded picture.", url, error);
-			}
-			finally { win.URL.revokeObjectURL(objectURL); }
+			return readImageData(doc, url, label, { signal, cache, mediaError: context.mediaError });
 		};
 		const task = fetchImage("force-cache").catch(async error => {
 			context.signal?.throwIfAborted();
@@ -149,6 +113,52 @@ export function readImage(url, label, context) {
 		attachmentData.set(url, task);
 	}
 	return attachmentData.get(url);
+}
+
+// A message picture and a tab icon both need bytes that Firefox can display offline.
+// The caller decides how long to wait, whether to retry and whether a failure affects the conversation.
+export async function readImageData(doc, url, label, { signal, cache, mediaError, maximumBytes = Infinity }) {
+	const win = doc.defaultView;
+	const response = await win.fetch(url, { signal, cache });
+	if (response.status >= 500 || response.status == 408 || response.status == 429) {
+		throw new Error("The image server returned HTTP " + response.status);
+	}
+	if (!response.ok) {
+		await mediaError?.("Firefox could not download a picture.", url, new Error("HTTP " + response.status));
+		return;
+	}
+	if (Number(response.headers.get("Content-Length")) > maximumBytes) {
+		return;
+	}
+	let blob = await response.blob();
+	if (!blob.size || blob.size > maximumBytes) {
+		return;
+	}
+	if (!/^image\//i.test(blob.type)) {
+		const ext = IMAGE_FILE.exec(label)?.[1] || IMAGE_FILE.exec(new URL(url).pathname)?.[1];
+		if (blob.type && !/^application\/octet-stream(?:;|$)/i.test(blob.type)) {
+			return;
+		}
+		if (ext) {
+			const type = { jpg: "jpeg", jfif: "jpeg", svg: "svg+xml", ico: "x-icon" }[ext.toLowerCase()] || ext.toLowerCase();
+			blob = blob.slice(0, blob.size, "image/" + type);
+		}
+	}
+	// Some signed file URLs return a login page or non-image bytes. Check the browser can
+	// actually display the result before substituting it for an available preview.
+	const probe = doc.createElement("img");
+	const objectURL = win.URL.createObjectURL(blob);
+	try {
+		probe.src = objectURL;
+		await probe.decode();
+		if (!/^image\//i.test(blob.type)) {
+			return mountedPixels(probe);
+		}
+		return await blobDataURL(blob, win);
+	} catch (error) {
+		await mediaError?.("Firefox could not decode a downloaded picture.", url, error);
+	}
+	finally { win.URL.revokeObjectURL(objectURL); }
 }
 
 export function blobDataURL(blob, win) {

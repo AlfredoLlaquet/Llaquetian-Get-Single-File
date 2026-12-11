@@ -18,13 +18,13 @@ You’ll find **Llaquetian Get Single File** in Firefox’s **Extensions** menu.
 
 [Download for Firefox][firefox-download] to get the latest ZIP. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select the new ZIP. Refresh any open ChatGPT conversation before saving it.
 
-**Version 1.47.0.2 fixes a false loading warning.** A message that consists entirely of a file or instruction reference now keeps its label and icons. Save the original conversation again to include a reference that an earlier version missed.
+**Version 1.47.0.3 fixes a debug pause caused by a missing browser tab icon.** The extension now uses an icon listed by the open conversation. If none is available, it finishes saving the conversation without a tab icon.
 
 If you are upgrading from a version before 1.47.0.1, Firefox saves pages to your computer for profiles that previously used Google Drive or Dropbox. Other destinations and capture settings stay as you configured them. Custom filenames may change because SingleFile handles spaces, encoded addresses and empty template values differently.
 
 If you previously assigned your own shortcut to **Save the selected tabs or their selected contents**, Firefox keeps that choice when you update.
 
-[firefox-download]: ./downloads/Llaquetian-Get-Single-File-Firefox-1.47.0.2.zip?raw=true
+[firefox-download]: ./downloads/Llaquetian-Get-Single-File-Firefox-1.47.0.3.zip?raw=true
 
 ## Save a conversation
 
@@ -39,7 +39,7 @@ If a message stays empty, ChatGPT is still writing, or the extension detects a g
 
 ## What goes into the file
 
-The file contains the displayed exchange in reading order. It follows the chat's light or dark appearance, message alignment and spacing, typography, and prompt bubbles. Headings, code blocks, lists, tables, links and images within replies retain their place. Opening the file in a different-sized window can change where lines wrap. Its browser tab uses the conversation title. Screen readers can identify each speaker without adding extra headings to the chat.
+The file contains the displayed exchange in reading order. It follows the chat's light or dark appearance, message alignment and spacing, typography, and prompt bubbles. Headings, code blocks, lists, tables, links and images within replies retain their place. Opening the file in a different-sized window can change where lines wrap. Its browser tab uses the conversation title and, when available, the site icon. Screen readers can identify each speaker without adding extra headings to the chat.
 
 The saved conversation shows references in your prompts and controls such as **Copy**, **Edit** and **Read aloud**. Their labels and icons remain visible. Clicking these controls in the saved page does nothing. Ordinary links in a reply still work.
 
@@ -124,7 +124,7 @@ Firefox downloads pages to your computer by default. You can choose a different 
 
 ### Build, verification, and maintenance
 
-Fork version **1.47.0.2** incorporates [SingleFile 1.47.0](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.47.0) at revision `3e2feec`, with **single-file-core 1.29.0**. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The npm version is `1.47.0-llaquetian.2`. Firefox loads the checked-in runtime from `lib/`.
+Fork version **1.47.0.3** incorporates [SingleFile 1.47.0](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.47.0) at revision `3e2feec`, with **single-file-core 1.29.0**. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The npm version is `1.47.0-llaquetian.3`. Firefox loads the checked-in runtime from `lib/`.
 
 This distribution is unsigned. A persistent installation in standard Firefox requires a Mozilla-signed build of this fork. [Mozilla's installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/).
 
@@ -134,7 +134,7 @@ The GitHub project ZIP includes the built extension inside a top-level folder. A
 
 #### Building from source
 
-The corresponding source ZIP includes the capture engine, build scripts, dependency lockfile, tests, and license notices. [Download the corresponding source](./downloads/Llaquetian-Get-Single-File-Source-1.47.0.2.zip?raw=true).
+The corresponding source ZIP includes the capture engine, build scripts, dependency lockfile, tests, and license notices. [Download the corresponding source](./downloads/Llaquetian-Get-Single-File-Source-1.47.0.3.zip?raw=true).
 
 For a development build, use Node.js 26 with npm, Bash, and the `zip` command. Run the following in the repository root.
 
@@ -153,9 +153,14 @@ The end-to-end tests use Firefox’s toolbar, keyboard shortcuts and right-click
 ```sh
 python3 test/firefox-chatgpt-debug.py singlefile-extension-firefox.zip
 python3 test/firefox-chatgpt-controls.py singlefile-extension-firefox.zip
+python3 test/firefox-chatgpt-tab-icon.py singlefile-extension-firefox.zip
 python3 test/firefox-chatgpt.py singlefile-extension-firefox.zip
 python3 test/firefox-chatgpt-appearance.py singlefile-extension-firefox.zip
 ```
+
+#### Version 1.47.0.3
+
+Earlier versions built the archive with no tab icon and asked SingleFile to find one. SingleFile tried the conventional address `/favicon.ico`. When ChatGPT returned HTTP 404 (file not found), debug mode paused even if every message had already been collected. The extension now reads the tab icons the page declares for the current display. It embeds the first one Firefox can read, subject to your image and size settings. An unavailable tab icon no longer interrupts the conversation save. A failed request for an image in a message still triggers debugging, even if the image has the same address. Ordinary websites keep SingleFile’s usual icon behavior.
 
 #### Version 1.47.0.2
 
