@@ -21,7 +21,7 @@
  *   Source.
  */
 
-/* global browser, URL, Blob */
+/* global browser, singlefile, URL, Blob */
 
 import * as config from "./config.js";
 import * as business from "./business.js";
@@ -35,6 +35,7 @@ import { autoSaveIsEnabled } from "./autosave-util.js";
 import { enableReferrerOnError } from "./requests.js";
 import { fetchResource } from "./../../lib/single-file/fetch/bg/fetch.js";
 
+const BOM = "\ufeff";
 const pendingMessages = {};
 const replacedTabIds = {};
 
@@ -82,7 +83,10 @@ async function onMessage(message, sender) {
 }
 
 function onTabUpdated(tabId) {
-	delete pendingMessages[tabId];
+	const pendingMessage = pendingMessages[tabId];
+	if (!pendingMessage || !(pendingMessage.autoSaveBeforeUnload && pendingMessage.autoSaveUnload)) {
+		delete pendingMessages[tabId];
+	}
 }
 
 async function onTabRemoved(tabId) {
@@ -154,6 +158,7 @@ async function saveContent(message, tab) {
 		options.posters = message.posters;
 		options.videos = message.videos;
 		options.usedFonts = message.usedFonts;
+		options.usedFontsCharacters = message.usedFontsCharacters;
 		options.shadowRoots = message.shadowRoots;
 		options.referrer = message.referrer;
 		options.worklets = message.worklets;
@@ -177,8 +182,14 @@ async function saveContent(message, tab) {
 				options.applicationName = manifest.name;
 				options.applicationVersion = manifest.version;
 				pageData = await getPageData(options, { fetch }, null, null);
+				if (options.includeBOM && typeof pageData.content == "string") {
+					pageData.content = BOM + pageData.content;
+					if (pageData.hash) {
+						pageData.hash = await singlefile.helper.digest("SHA-256", pageData.content);
+					}
+				}
 				let skipped;
-				if (!options.saveToGDrive && !options.saveWithWebDAV && !options.saveWithMCP && !options.saveToGitHub && !options.saveToDropbox && !options.saveWithCompanion && !options.saveToRestFormApi && !options.saveToS3) {
+				if (!options.saveWithWebDAV && !options.saveWithMCP && !options.saveToGitHub && !options.saveWithCompanion && !options.saveToRestFormApi && !options.saveToS3) {
 					const testSkip = await downloads.testSkipSave(pageData.filename, options);
 					skipped = testSkip.skipped;
 					options.filenameConflictAction = testSkip.filenameConflictAction;
@@ -188,23 +199,7 @@ async function saveContent(message, tab) {
 					if (options.compressContent) {
 						content = new Blob([new Uint8Array(content)], { type });
 					}
-					if (options.saveToGDrive) {
-						if (!(content instanceof Blob)) {
-							content = new Blob([content], { type });
-						}
-						await downloads.saveToGDrive(message.taskId, downloads.encodeSharpCharacter(pageData.filename), content, {
-							forceWebAuthFlow: options.forceWebAuthFlow
-						}, {
-							filenameConflictAction: options.filenameConflictAction
-						});
-					} else if (options.saveToDropbox) {
-						if (!(content instanceof Blob)) {
-							content = new Blob([content], { type });
-						}
-						await downloads.saveToDropbox(message.taskId, downloads.encodeSharpCharacter(pageData.filename), content, {
-							filenameConflictAction: options.filenameConflictAction
-						});
-					} else if (options.saveWithWebDAV) {
+					if (options.saveWithWebDAV) {
 						await downloads.saveWithWebDAV(message.taskId, downloads.encodeSharpCharacter(pageData.filename), content, options.webDAVURL, options.webDAVUser, options.webDAVPassword, {
 							filenameConflictAction: options.filenameConflictAction
 						});

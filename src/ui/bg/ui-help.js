@@ -29,7 +29,6 @@ let BACKGROUND_SAVE_SUPPORTED,
 	AUTO_OPEN_EDITOR_SUPPORTED,
 	INFOBAR_SUPPORTED,
 	BOOKMARKS_API_SUPPORTED,
-	IDENTITY_API_SUPPORTED,
 	CLIPBOARD_API_SUPPORTED,
 	NATIVE_API_API_SUPPORTED,
 	WEB_BLOCKING_API_SUPPORTED,
@@ -42,7 +41,6 @@ browser.runtime.sendMessage({ method: "config.getConstants" }).then(data => {
 		AUTO_OPEN_EDITOR_SUPPORTED,
 		INFOBAR_SUPPORTED,
 		BOOKMARKS_API_SUPPORTED,
-		IDENTITY_API_SUPPORTED,
 		CLIPBOARD_API_SUPPORTED,
 		NATIVE_API_API_SUPPORTED,
 		WEB_BLOCKING_API_SUPPORTED,
@@ -75,11 +73,6 @@ function init() {
 	}
 	if (!INFOBAR_SUPPORTED) {
 		document.getElementById("displayInfobarOption").hidden = true;
-	}
-	if (!IDENTITY_API_SUPPORTED) {
-		document.getElementById("saveToGDriveOption").hidden = true;
-		document.getElementById("saveToGDriveHint").hidden = true;
-		document.getElementById("saveToDropboxOption").hidden = true;
 	}
 	if (!CLIPBOARD_API_SUPPORTED) {
 		document.getElementById("saveToClipboardOption").hidden = true;

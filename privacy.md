@@ -1,24 +1,16 @@
-# Privacy Policy
-Your data always belongs to you, and only you. SingleFile does not collect any data.
+# Privacy and optional services
 
-## How your data is protected and used
-- By default, SingleFile does not send any data to our servers or any third parties. All your data is processed and stored locally on your device. 
-- If you connect SingleFile to your Google Drive account, data is only transmitted from your browser to servers belonging to Google. 
-- If you connect SingleFile to your Dropbox account, data is only transmitted from your browser to servers belonging to Dropbox. 
-- If you save pages on GitHub, data is only transmitted from your browser to servers belonging to GitHub. 
-- If you save pages with WebDAV, on Amazon S3 or with a REST form API, data is only transmitted from your browser to the server you configured. 
-- If you enable the "synchronize options" setting, your options will be sent to servers belonging to the vendor of the browser you are using. 
-- If you enable the "add proof of existence" setting, a SHA256 hash of each saved page will be sent to servers belonging to Woleet. 
-- When processing a page, SingleFile needs to inject temporary data into the page to save it accurately. SingleFile can download resources that are not displayed or not already cached but present in the page. When using SingleFile in Chromium-based browsers, websites can fetch resources declared in the "web_accessible_resources" section of the manifest.json file. Because of this, a website may be able to detect you are using SingleFile or have saved a page on the website with SingleFile.
+Llaquetian Get Single File processes pages in Firefox. By default Firefox saves each archive on your computer. The extension can request resources referenced by the page, including images, fonts and frames that the page has not displayed yet.
 
-## Customer support
-When you request for customer support, we may ask for your email address to get back to you.
+## What leaves your computer
 
-## Changes to our privacy policy
-We keep our privacy notice under regular review and we will place any updates on this document. This privacy notice was last updated on October 2026.
+- If you choose a remote destination such as GitHub, WebDAV, Amazon S3, a form upload or a Model Context Protocol server, the extension sends the saved page to the service you configure. SingleFile Companion hands the page to a separate program on your computer.
+- If you enable settings synchronization, Firefox synchronizes the extension settings through your browser account.
+- If you enable proof of existence, the extension sends Woleet a SHA-256 hash of the saved page.
+- A debug report can contain private messages, addresses and images. The extension copies the report to your clipboard with your permission. Review the report before sharing any part of it.
 
-## How to contact us
-Please contact us if you have any questions about our privacy policy by email to gildas.lormeau &lt;at&gt; gmail.com.
+## Updating from an earlier version
 
-## History
-cf. https://github.com/gildas-lormeau/SingleFile/commits/main/privacy.md
+Starting with version 1.47.0.1, the fork no longer connects to Google Drive or Dropbox. It clears the old sign-in records from its own local storage and from synchronized settings when synchronization is enabled. The extension makes no request to either service to revoke access. You can review previous authorizations in your account settings at each service. The original SingleFile extension keeps its own settings.
+
+Last updated December 11, 2026. [Revision history](https://github.com/AlfredoLlaquet/Llaquetian-Get-Single-File/commits/main/privacy.md)

@@ -18,9 +18,13 @@ You’ll find **Llaquetian Get Single File** in Firefox’s **Extensions** menu.
 
 [Download for Firefox][firefox-download] to get the latest ZIP. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select the new ZIP. Refresh any open ChatGPT conversation before saving it.
 
+**Version 1.47.0.1 removes Google Drive and Dropbox as save destinations.** If a profile used either service, Firefox now saves those pages to your computer. Other destinations and capture settings stay as you configured them.
+
+If you use a custom filename template, the next saved file may have a different name. SingleFile now handles spaces, encoded addresses and empty template values differently.
+
 If you previously assigned your own shortcut to **Save the selected tabs or their selected contents**, Firefox keeps that choice when you update.
 
-[firefox-download]: https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Firefox-1.44.1.8.zip
+[firefox-download]: https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Firefox-1.47.0.1.zip
 
 ## Save a conversation
 
@@ -114,11 +118,11 @@ An explicit deletion label or a failed generated thumbnail is saved as text. Fir
 
 For an upload, the collector prefers a readable image file linked by the attachment. If that file is unavailable, it tries the displayed preview. Pictures retain their proportions and shrink to fit the archive window. A visible upload that is still loading gets up to 15 seconds to reveal its source. The collector reuses image data during the save and retries a temporary network failure once. If it cannot recover either the image or its preview, it keeps the available name or link and includes the omission in **Capture notes**.
 
-The default destination is a local download. Existing SingleFile profiles can select compression, the page editor, or an external destination such as Google Drive or WebDAV. The fork uses the selected profile. It adds no new Firefox permissions for ChatGPT capture. [Upstream privacy policy](https://github.com/gildas-lormeau/SingleFile/blob/main/privacy.md) · [SingleFile documentation](https://github.com/gildas-lormeau/SingleFile#readme).
+Firefox downloads pages to your computer by default. You can choose a different destination, such as a WebDAV server, in the active profile. The fork omits SingleFile’s Google Drive and Dropbox clients because the original extension’s application registrations belong to SingleFile. The fork no longer requests Firefox’s `identity` permission. [Privacy and optional services](privacy.md) · [SingleFile documentation](https://github.com/gildas-lormeau/SingleFile#readme).
 
 ### Build, verification, and maintenance
 
-Fork version **1.44.1.8** incorporates [SingleFile 1.44.1](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.44.1) at revision `cd40101`, with **single-file-core 1.22.0**. Upstream removed the Firefox `contextualIdentities` permission, which could re-enable Container Tabs at startup. Auto-save lists open containers by their Firefox identifiers and retains previously checked containers. SingleFile’s tab menu can also save several pages in a self-extracting archive or add pages to an archive in progress. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The npm version is `1.44.1-llaquetian.8`. Firefox loads the checked-in runtime from `lib/`.
+Fork version **1.47.0.1** incorporates [SingleFile 1.47.0](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.47.0) at revision `3e2feec`, with **single-file-core 1.29.0**. Firefox Manifest V2 declares the independent add-on ID `llaquetian-get-single-file@extensions.thecrumbs.org`. The npm version is `1.47.0-llaquetian.1`. Firefox loads the checked-in runtime from `lib/`.
 
 This distribution is unsigned. A persistent installation in standard Firefox requires a Mozilla-signed build of this fork. [Mozilla's installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/).
 
@@ -128,7 +132,7 @@ The GitHub project ZIP includes the built extension inside a top-level folder. A
 
 #### Building from source
 
-The corresponding source ZIP includes the capture engine, build scripts, dependency lockfile, tests, and license notices. [Download the corresponding source](https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Source-1.44.1.8.zip).
+The corresponding source ZIP includes the capture engine, build scripts, dependency lockfile, tests, and license notices. [Download the corresponding source](https://raw.githubusercontent.com/AlfredoLlaquet/Llaquetian-Get-Single-File/main/downloads/Llaquetian-Get-Single-File-Source-1.47.0.1.zip).
 
 For a development build, use Node.js 26 with npm, Bash, and the `zip` command. Run the following in the repository root.
 
@@ -149,6 +153,14 @@ python3 test/firefox-chatgpt-debug.py singlefile-extension-firefox.zip
 python3 test/firefox-chatgpt.py singlefile-extension-firefox.zip
 python3 test/firefox-chatgpt-appearance.py singlefile-extension-firefox.zip
 ```
+
+#### Version 1.47.0.1
+
+This update includes SingleFile 1.45.0 through 1.47.0. Firefox can now save a page automatically when you leave it before it finishes loading. SingleFile handles more selections inside web components, keeps the fonts used by a saved frame and cleans up selection marks even when you cancel a save. Other fixes cover SVG graphics, stylesheets, annotation placement and self-extracting archives. Arabic is available in the extension, including the conversation and debug controls.
+
+Profiles from earlier versions keep their names and settings. The extension removes obsolete Google Drive and Dropbox settings and sign-in records during the upgrade.
+
+The ChatGPT collector still handles whole conversations. During a debug pause, **Copy report** checks the graphic at the instant you click. If the drawing changed since the last automatic check, the new details appear after the original snapshot. [Firefox verification](BETTER_AGENTS.md#singlefile-1470-integration-and-tests-of-version-14701-december-11-2026).
 
 #### Version 1.44.1.8
 
@@ -179,6 +191,8 @@ In a Firefox reproduction using the artwork from Crumb 3910, version 1.44.1.2 sa
 The packaged Firefox regression uses 30 graphics in 24 virtualized messages. With 1.44.1.1, only the first two and the last were recognizable offline. Version 1.44.1.2 saved all 30 exactly once and in the right positions in 180 seconds. The file reopened offline with the expected colors, including the bottom row of each bitmap. A second conversation saved all six graphics with shared frame titles, delayed sandbox startup, and a native chart. [Test details](BETTER_AGENTS.md#deferred-visualization-verification-for-version-14412-december-7-2026).
 
 #### Version 1.44.1.1 on Firefox 161.0.1
+
+[SingleFile 1.44.1](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.44.1) removed the Firefox `contextualIdentities` permission, which could re-enable Container Tabs at startup. Auto-save lists open containers by their Firefox identifiers and retains previously checked containers. SingleFile’s tab menu can also save several pages in a self-extracting archive or add pages to an archive in progress.
 
 The offline graphic test checked nine pictures in 24 messages, including two diagrams in one reply and a 900-pixel-tall frame in a 420-pixel viewport. It compared pixel colors at the top, middle and bottom. When one diagram stayed on its loading screen, the archive kept all 24 messages and identified the missing diagram. A separate gallery test kept every message, the deletion labels and a surviving image beside an expired one. [Verification details](BETTER_AGENTS.md#visualization-and-deleted-image-verification-for-version-14411-december-7-2026).
 

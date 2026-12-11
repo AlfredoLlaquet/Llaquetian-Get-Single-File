@@ -6,8 +6,8 @@ SingleFile is a browser extension designed to help users save web pages as compl
 ## I am a web archivist, is it ok to use SingleFile to archive content?
 No, SingleFile is not a tool used by professionals to archive content on the Web, especially in the academic field. Professionals prefer to rely on tools based on the [WARC specification](https://iipc.github.io/warc-specifications/) instead. 
 
-## Does SingleFile upload any data to third-party servers?
-As stated in the [privacy policy](https://github.com/gildas-lormeau/SingleFile/blob/main/privacy.md), SingleFile does not upload any data to third-party servers. All the work is done in your browser. However, when you save a page with SingleFile, it can download resources (images, CSS, frame contents, fonts etc.) that are not displayed or not already cached but present in the page.
+## Where does Llaquetian Get Single File send a saved page?
+Firefox saves the page on your computer by default. If you choose a remote destination, the extension sends the page to the server you configured. Saving can also require downloads of images, fonts or other resources from the original page. See [Privacy and optional services](privacy.md).
 
 ## Why can't I save some pages like https://addons.mozilla.org/addon/single-file?
 For security purposes, browsers block web extensions on certain domains. This prevents a malicious extension to remove or change bad reviews, for example.
@@ -28,13 +28,20 @@ The self-extracting ZIP files created by SingleFile are essentially regular ZIP 
 
 ## What are the permissions requested by SingleFile for?
 The permissions requested by SingleFile are defined in the [manifest.json](https://github.com/gildas-lormeau/SingleFile/blob/main/manifest.json) file. Below are the reasons why they are necessary.
- - `identity`: allows SingleFile to connect to your Google Drive account.
  - `storage`: allows SingleFile to store your settings.
  - `menus/contextMenus`: allows SingleFile to display an entry in the context menu of web pages.
  - `tabs` (all_urls): allows SingleFile to inject the code needed to process a page in any tab. This permission is needed for saving several tabs in one click, for example.
  - `downloads`: allows SingleFile to save pages as if they were downloaded from the web.
  - `clipboardWrite`: allows SingleFile to copy the content of a page into the clipboard instead of saving it.
  - `nativeMessaging`: allows you to use [SingleFile Companion](https://github.com/gildas-lormeau/single-file-companion) to save pages.
+
+## How to save pages in another folder than the download folder?
+By default, pages are saved in the download folder configured in the settings of your browser. Browsers do not allow extensions to save files outside this folder without asking you. Below are the available options.
+ - To save pages in a sub-folder of the download folder, add its name followed by `/` at the beginning of the option File name > template, e.g. `SingleFile/{page-title} ({date-locale} {time-locale}).html`. The option Misc. > save pages in background must be enabled.
+ - To choose the folder each time you save a page, enable the option File name > open the "Save as" dialog to confirm the file name.
+ - To save pages in any folder without confirmation, install [SingleFile Companion Lite](https://github.com/gildas-lormeau/single-file-companion-lite) and enable the option Destination > save with SingleFile Companion.
+ - You can also run a WebDAV server on your machine and enable the option Destination > upload to a WebDAV server.
+ - Alternatively, you can create in the download folder a symbolic link to the folder of your choice and use its name as a sub-folder in the option File name > template.
 
 ## SingleFile is slow on my computer/tablet/phone, can it run faster?
 The default configuration of SingleFile is optimized to produce small pages. This can sometimes slow down the save process considerably. Below are the options you can disable to save time and CPU.

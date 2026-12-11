@@ -207,10 +207,6 @@
 		"message": "Yaddaşa qeyd etmək progressi: ",
 		"description": "Button title during save: 'Save progress: xx%'"
 	},
-	"buttonUploadProgressTooltip": {
-		"message": "Yükləmə progressi: ",
-		"description": "Button title during save: 'Upload progress: xx%'"
-	},
 	"buttonOKBadge": {
 		"message": "OK",
 		"description": "Badge label: 'OK'"
@@ -948,14 +944,6 @@
 	"optionWoleetKey": {
 		"message": "giriş tokeni",
 		"description": "Options page label: 'access token'"
-	},
-	"optionSaveToGDrive": {
-		"message": "Google Drive-a yaddaşa qeyd edin",
-		"description": "Options page label: 'upload to Google Drive'"
-	},
-	"optionSaveToDropbox": {
-		"message": "Dropbox-a yaddaşa qeyd edin",
-		"description": "Options page label: 'upload to Dropbox'"
 	},
 	"optionSaveToGitHub": {
 		"message": "GitHub-a yaddaşa qeyd edin",

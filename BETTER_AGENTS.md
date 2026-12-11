@@ -20,10 +20,11 @@ Design and implement for performance, reliability and robustness. Replace an exi
 
 - Alfredo and ChatGPT maintain this fork. Follow Alfredo’s current directions when they supersede earlier decisions. Use a single agent unless Alfredo requests otherwise. Write code that ChatGPT agents can navigate, recognize and safely change with little surrounding context. Keep responsibilities modular and names explicit. Avoid unnecessary complexity, abstraction, fragmentation and duplication.
 - Write in plain American English throughout the code, interface and documentation. Name the person or program performing each action. Identify the file, picture or control a reader needs before referring to it.
-- Work directly on this fork’s `main`. For an upstream synchronization, merge the tag GitHub identifies as SingleFile’s latest stable release so both projects’ history is preserved. Resolve identity and version differences in the fork’s manifest and package metadata. Rebuild generated bundles from the merged sources and lockfile, then refresh both public ZIPs. Run CI for software changes and assess the need for workflows on documentation-only changes.
+- Work on `development`. Build the packages and check the versioned downloads on that branch. When Alfredo requests promotion, fast-forward `main` to the verified commit on `development`. Verify that both branches identify that commit and that the README serves the tested Firefox package. For an upstream synchronization, merge the tag GitHub identifies as SingleFile’s latest stable release so both projects’ history is preserved. Resolve identity and version differences in the fork’s manifest and package metadata. Rebuild generated bundles from the merged sources and lockfile, then refresh both public ZIPs. Run CI for software changes and assess the need for workflows on documentation-only changes.
 - Read this guide before editing. In the same change, update the affected file-map entries, explain any new behavior or convention, and record the reason, date and verification. Keep the one-sentence instruction in `AGENTS.md`, the opening paragraph of this guide and the attribution directly beneath the README title verbatim.
 - **Never send commits upstream.** The sole destination for this project's pushes and pull requests is Alfredo's `AlfredoLlaquet/Llaquetian-Get-Single-File` fork. Never push to `gildas-lormeau/SingleFile` or open a pull request against it. Fetching or pulling upstream changes into the fork is permitted. Check the push remote and the pull request's base repository before publishing changes.
 - **Keep both Firefox add-ons usable side by side.** A reader can enable SingleFile and Llaquetian Get Single File in the same Firefox profile and choose either toolbar button on the same tab. Preserve the fork's distinct display name, tooltips and Gecko ID, along with its independent settings. The fork assigns only Ctrl+Alt+E to “Save the selected tabs or their selected contents.” Keep all Firefox commands available for readers to customize.
+- **Keep Google Drive and Dropbox out of this fork.** The application registrations belong to the original SingleFile extension. After each upstream merge, exclude both clients, their application credentials, sign-in and upload paths, Firefox identity permission, controls, translations and help. Keep other save destinations available. Rebuild the runtime and run the destination checks before publishing. The profile migration must continue to recognize the obsolete setting names so it can delete them. The capture engine also lists those names to exclude them from saved pages. Neither use signs in to a service.
 - Display the reader’s available image attachments directly above their own message, in attachment order, even when the live chat presents them as thumbnails. Preserve the position of images that form part of a reply.
 - Keep responsibilities recognizable. Browser controls initiate a save, the background manages the job, the content script reads the tab, and SingleFile prepares the archive. Keep ChatGPT-specific selectors and traversal together. Prefer existing components and explicit names that a maintainer can trace from Firefox into the source.
 - Test new features and existing behavior exhaustively. For a capture change, reopen the downloaded HTML in Firefox and compare it with the original conversation, including messages that disappeared from the live document. Exercise full and partial saves, controls, side-by-side installation and relevant ordinary SingleFile commands. Record which build and browser each result covers.
@@ -63,7 +64,7 @@ Recognize generated-image tombstones at the tile or status level. Keep the site�
 
 ### Debug captures
 
-The page menu command opts a single save into diagnostic pauses. Request Firefox's optional clipboard permission directly in the menu click. Keep the report, earlier message HTML and scroll history in memory for that save. At a failure, take a synchronous copy before retrying, reordering messages, showing the pause panel or restoring the reader's scroll position. Record individual pictures, widgets or messages, even when the ordinary archive combines their warnings. A later change during a pause belongs in a dated observation alongside the frozen report. Ordinary saves continue automatically.
+The page menu command opts a single save into diagnostic pauses. Request Firefox's optional clipboard permission directly in the menu click. Keep the report, earlier message HTML and scroll history in memory for that save. At a failure, take a synchronous copy before retrying, reordering messages, showing the pause panel or restoring the reader's scroll position. Record individual pictures, widgets or messages, even when the ordinary archive combines their warnings. A later change during a pause belongs in a dated observation alongside the frozen report. Check the graphic again when the reader clicks Copy report. A change can arrive between the regular 400-millisecond checks. Ordinary saves continue automatically.
 
 The report includes the live document, separate readable frame documents and open shadow roots, archived message HTML, neighboring message identifiers, progress, and details of the particular failure. Firefox can restrict a frame or remove a message before it is read. Identify inaccessible content in the report. Reports go only to the local clipboard or a selectable local field. Keep diagnostics out of archives, synchronized preferences and background task storage. The reader chooses what to paste. When a content script cannot start, the background opens a local extension tab with the failure and the HTML Firefox permits it to read.
 
@@ -98,7 +99,12 @@ The report includes the live document, separate readable frame documents and ope
 | 2026-12-08 | In a language chart with 12 rows, the saved HTML contained each blue rectangle and each percentage, but every rectangle had zero height. The public shared page also assigned bar and label widths through CSS custom properties. On a narrower screen, the saved message’s fixed grid column clipped the longest bars. | Version `1.44.1.6` retains the dimensions of chart elements, keeps percentage widths responsive and lets ordinary message text wrap. The message column can resize and the spacing before each value is preserved. The Firefox test checks actual painted bars at two window widths. |
 | 2026-12-08 | The saved conversation painted a one-pixel section divider as a 17-pixel gray band. | Version `1.44.1.7` copies the computed CSS `background-clip` property along with the background color and padding. The archive also retains visible decorative dividers that ChatGPT hides from screen readers. |
 | 2026-12-09 | Prepared 1.44.1.8 to diagnose capture failures in conversations that Alfredo cannot share. | The right-click command pauses at individual capture problems and preserves the live evidence and earlier message history. Permission refusal leaves the reader a manual copy control. |
-| 2026-12-11 | Completed the Firefox debug command for version `1.44.1.8` from the December 9 checkpoint. Google Drive and Dropbox retain their original SingleFile code. | The Firefox test now requests an ordinary missing image, which the archive processor actually tries to read. A local WebDAV server also refuses a write so the test can inspect a failure during delivery. |
+| 2026-12-11 | Completed the Firefox debug command for version `1.44.1.8` from the December 9 checkpoint. Version `1.44.1.8` still included SingleFile’s Google Drive and Dropbox clients. The decision below supersedes that behavior. | The Firefox test now requests an ordinary missing image, which the archive processor actually tries to read. A local WebDAV server also refuses a write so the test can inspect a failure during delivery. |
+| 2026-12-11 | Merged [SingleFile 1.47.0](https://github.com/gildas-lormeau/SingleFile/releases/tag/v1.47.0) at `3e2feec31c70b0d99da4490468700a685d5f3f54` into `development` for version `1.47.0.1`. | Kept the fork’s README, Firefox identity, shortcut and screenshot dependency. Adopted capture engine 1.29.0, kept a single processing pass for each save and moved selection cleanup into a finally block shared by the save paths. Rebuilt the browser bundles. Added the fork’s commands and conversation messages to the new Arabic catalog. |
+| 2026-12-11 | The working branch is now `development`. Promote with a fast-forward only when Alfredo asks. | Run checks on both branches. The workflow pins the compatible SingleFile Firefox tests at `20f4930db62ddd65830d73c57ecb5157b685b828` and keeps the fork’s existing name and version check for saved pages. |
+| 2026-12-11 | Firefox could copy a stale picture size if the drawing changed immediately before a manual copy. | The debug panel samples the drawing on each click. The test changes the image width and clicks Copy report in one operation, then verifies that the new size follows the unchanged initial report. |
+| 2026-12-11 | Alfredo decided that this independent fork must stop using SingleFile’s application registrations for Google Drive and Dropbox, starting with `1.47.0.1` and continuing through future updates. | Deleted both clients and their credentials, upload and authentication code, Firefox identity permission, destination controls, labels in all 19 languages and help entries. Added a check to the package build and automated tests. Earlier versioned downloads remain historical copies. |
+| 2026-12-11 | Preserve existing profiles without silently sending a page to a different service. | Startup waits for profile cleanup. The extension clears old sign-in records locally and in active synchronized storage. Upgrading or importing a profile removes the two destination flags and the browser sign-in setting. Firefox saves locally when no other destination is selected. Removing stored data does not revoke a previous grant at either provider. |
 
 For changes predating the fork, the upstream commit above and its ancestors contain the original file-level history.
 
@@ -114,6 +120,16 @@ For changes predating the fork, the upstream commit above and its ancestors cont
 | `python3 test/firefox-chatgpt-appearance.py ./singlefile-extension-firefox.zip` | Compares the live conversation with the reopened offline archive in Firefox using the same browser and window size. |
 
 On the downloaded HTML, check the first and last messages, a message from the middle, order, repeated wording from distinct messages, and the rendering of rich content. Check that the open conversation returns to its reading position after the capture.
+
+### SingleFile 1.47.0 integration and tests of version 1.47.0.1, December 11, 2026
+
+Both branches started at `193226b`. The common ancestor with the upstream release was SingleFile 1.44.1, `cd40101`. The merge includes the intervening 1.45.0 and 1.46.0 releases. Retain the fork’s lowercase `README.md` and avoid introducing a second README that differs only in capitalization. Regenerate compiled files after resolving source conflicts. The Firefox manifest changes the version and removes the `identity` permission.
+
+- Node.js 26.15.0 passed 53 unit tests. ESLint passed. The three groups of the pinned Firefox suite passed 77, 90 and 89 checks respectively. These 256 checks include leaving a page during loading, automatic saves, canceled downloads, linked images, UTF-8 byte order marks, selected text inside shadow roots and saved file names.
+- The package check inspects the manifest, source, translated labels, help and generated JavaScript. The profile tests cover upgrades, imports, edits and enabling synchronized settings. In Firefox, two old profiles selected the retired services and stored dummy sign-in records. The upgrade removed both records and both choices. Firefox selected local downloads, kept a named profile’s compression setting and still displayed the WebDAV controls.
+- The upgrade test installed SingleFile 1.47.0 and fork 1.44.1.8 in one disposable Firefox 160 profile. It created a named settings profile in the fork and loaded the new ZIP. The fork kept its profile and Ctrl+Alt+E. SingleFile retained Ctrl+Alt+S and its separate profiles. On the same tab, the upstream button saved five mounted messages, the fork saved all 24 in order and the upstream button saved five again.
+- The debug suite exercised clipboard permission, manual copying between two scheduled checks, preserved evidence, errors during collection and file delivery, cancellation and a subsequent ordinary save. A synthetic image changed to 42 pixels wide in the same operation as the second manual copy. The old panel missed that change. The new report included it after the unchanged snapshot.
+- The light and dark fixtures matched the live layout for all 28 measured elements at widths of 540 and 1,100 pixels. A toolbar save retained all 30 delayed graphics across 24 messages, and the separate graphics rendered outside the message elements also kept their positions. The color checks compared six graphics at 24 points. Offline tests also verified deleted image labels, attachments, selections, frame capture, ordinary saves, the keyboard shortcut and cancellation.
 
 ### Debug mode verification for version 1.44.1.8, December 11, 2026
 
@@ -258,15 +274,16 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `contributors.md` | Upstream contributor acknowledgments. |
 | `faq.md` | Answers to frequently asked questions about SingleFile. |
 | `known-issues.md` | SingleFile limitations, browser-specific behavior and workarounds. |
-| `privacy.md` | Upstream description of data access, local saves and optional services. |
+| `privacy.md` | Describes where this fork sends data, the contents of debug reports and how it removes old sign-in records. |
 | `manifest.json` | Distinct Firefox add-on identity, entry points, scripts, permissions, the Ctrl+Alt+E save command, the other customizable commands, sidebar and options registration. |
 | `package.json` | Node module type, runtime and build dependencies, and npm scripts. |
 | `package-lock.json` | Exact versions and integrity records for the root npm dependency tree. |
 | `build.sh` | Runs the production Rollup configuration to write the checked-in browser bundles. |
-| `build-extension.sh` | Installs locked dependencies, builds the runtime and produces the Firefox and corresponding source ZIPs. |
+| `build-extension.sh` | Installs locked dependencies, builds the runtime, checks for removed integrations and packages the Firefox and corresponding source ZIPs. |
 | `rollup.config.js` | Lists production entries and outputs and applies bundling, minification and special handling for embedded ZIP code. |
 | `rollup.config.dev.js` | Defines the development build using a neighboring single-file-core checkout. |
 | `eslint.config.mjs` | JavaScript lint rules, code style and generated or vendored exclusions. |
+| `.gitattributes` | Keeps text files on Unix line endings across checkouts. |
 | `.gitignore` | Excludes dependency trees, local keys, editor settings, staging and generated release ZIPs. |
 | `.claude/skills/verify/SKILL.md` | Upstream procedure for exercising an extension save in a real browser with its companion test checkout. |
 | `.github/FUNDING.yml` | Upstream funding links recognized by GitHub. |
@@ -279,6 +296,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 
 | File | Purpose |
 | --- | --- |
+| `_locales/ar/messages.json` | Arabic Firefox commands, conversation progress and debug report controls. |
 | `_locales/az/messages.json` | Azerbaijani strings for Firefox localization keys. |
 | `_locales/de/messages.json` | German strings for Firefox localization keys. |
 | `_locales/en/messages.json` | English (default catalog) strings for Firefox localization keys. |
@@ -318,16 +336,16 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `src/core/bg/archive.js` | Handles archive UI messages and assembles archive metadata and filenames for saves. |
 | `src/core/bg/autosave-tabs.js` | Updates the set of autosaved tabs and responds to browser tab-group changes. |
 | `src/core/bg/autosave-util.js` | Determines whether autosave is active for a tab and refreshes saved tab settings. |
-| `src/core/bg/autosave.js` | Coordinates automatic saves with tab lifecycle events and received page captures. |
+| `src/core/bg/autosave.js` | Keeps pending automatic saves through navigation and carries font information and the byte order mark setting into the archived page. |
 | `src/core/bg/background.html` | Loads the scripts that run the extension background page. |
 | `src/core/bg/bookmarks.js` | Registers bookmark listeners and saves pages when configured bookmark events occur. |
 | `src/core/bg/bootstrap.js` | Supplies initial profile, tab and autosave information to an opening content script. |
 | `src/core/bg/business.js` | Schedules and cancels capture jobs, injects scripts, and coordinates single tabs, groups, URLs and archives. |
 | `src/core/bg/companion.js` | Delivers save data to the optional native SingleFile companion. |
-| `src/core/bg/config.js` | Defines defaults, migrates saved configuration, resolves URL rules and manages profiles and menu layout. |
+| `src/core/bg/config.js` | Defines defaults, clears obsolete sign-ins and destination settings, resolves URL rules and manages profiles and menu layout. |
 | `src/core/bg/devtools.js` | Relays stylesheet and script edits made through developer tools to the target tab. |
 | `src/core/bg/download-util.js` | Calls the browser download API and handles invalid filename characters and retry naming. |
-| `src/core/bg/downloads.js` | Receives processed data and dispatches it to the browser or a configured output destination. |
+| `src/core/bg/downloads.js` | Sends the archive to the configured destination. Skips opening the viewer and submitting a proof after a canceled download. |
 | `src/core/bg/editor.js` | Opens editor tabs and transfers archived contents and editing options to them. |
 | `src/core/bg/external-capture-permissions.js` | Tracks consent requests for external capture clients and validates responses from the options UI. |
 | `src/core/bg/external-messages.js` | Handles supported external commands and constructs capture settings for integrations. |
@@ -335,7 +353,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `src/core/bg/requests.js` | Enables referrer handling for resource fetch retries. |
 | `src/core/bg/sync-storage.js` | Splits settings over sync-storage quotas and reassembles them on reads. |
 | `src/core/bg/tabs-data.js` | Stores persistent and temporary per-tab settings across extension tab events. |
-| `src/core/bg/tabs-util.js` | Shared tab query, messaging and browser identity-flow helpers. |
+| `src/core/bg/tabs-util.js` | Sorts open tabs and routes messages to tabs or extension pages. |
 | `src/core/bg/tabs.js` | Dispatches browser tab lifecycle events and handles tab-related requests from content scripts. Follows nested renderer requests within the sending tab and provides the visible-rectangle fallback. |
 
 ### UI source and pages
@@ -363,7 +381,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `src/ui/common/menu-layout.js` | Default menu tree, entry creation and layout normalization. |
 | `src/ui/content/content-ui-editor-web.js` | Runs inside the editable document and implements annotations, highlighting, cuts, formatting and import. |
 | `src/ui/content/chatgpt-progress.js` | Shows progress, message count, saved and detected visualizations, and warnings. Shows diagnostic pauses, clipboard status and later changes to artwork. Handles pause, resume, cancel and dismissal of the summary even with the ordinary SingleFile log disabled. |
-| `src/ui/content/content-ui.js` | Builds save progress, cancellation, selection marking, prompts and stage logs on the live page. |
+| `src/ui/content/content-ui.js` | Shows progress and prompts. Marks selected content, including text inside a shadow root, and removes the marks after capture. |
 | `src/ui/pages/archive.html`, `src/ui/pages/archive.css` | Archive manager markup and its presentation. |
 | `src/ui/pages/batch-save-urls.html`, `src/ui/pages/batch-save-urls.css` | Batch URL entry and queue interface and its presentation. |
 | `src/ui/pages/editor.html`, `src/ui/pages/editor.css` | Annotation editor shell, toolbar and layout. |
@@ -379,8 +397,6 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 
 | File | Purpose |
 | --- | --- |
-| `src/lib/dropbox/dropbox.js` | Dropbox upload client for the corresponding optional destination. |
-| `src/lib/gdrive/gdrive.js` | Google Drive authentication and upload implementation. |
 | `src/lib/github/github.js` | GitHub repository upload client for saved files. |
 | `src/lib/mcp/mcp.js` | Model Context Protocol client that sends saves to a configured filesystem tool. |
 | `src/lib/readability/Readability.js` | Mozilla Readability article parser used by the editor's formatting feature. |
@@ -394,7 +410,7 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `src/lib/single-file/fetch/bg/fetch.js` | Performs background resource fetches and handles request headers and retries. |
 | `src/lib/single-file/fetch/content/content-fetch.js` | Fetch adapter and request/response transport for content scripts and frames. |
 | `src/lib/single-file/frame-tree/bg/frame-tree.js` | Relays frame-tree messages and frame options between a tab's frames. |
-| `src/lib/single-file/lazy/bg/lazy-timeout.js` | Schedules and clears background timers used when loading deferred resources in frames. |
+| `src/lib/single-file/lazy/bg/lazy-timeout.js` | Keeps deferred resource timers separate for each tab and frame. |
 | `src/lib/web-stream/index.js` | Defines minimal stream constructor fallbacks where the browser omits them. |
 | `src/lib/webdav/webdav.js` | WebDAV upload implementation for the corresponding optional destination. |
 | `src/lib/woleet/woleet.js` | Sends optional proof-of-existence requests and contains the public build's key placeholder. |
@@ -475,10 +491,14 @@ Paths are relative to the repository root. Each table lists tracked files by pur
 | `test/firefox-chatgpt-debug.py` | Exercises the real Firefox context menu, clipboard permissions, evidence snapshots, cancellation, continuation, archive resource errors, a refused WebDAV write, startup errors and the offline result. |
 | `test/firefox-chatgpt-appearance.py` | Compares the chat's live appearance with the reopened offline archive, measures divider pixels in both themes and checks for unwanted interface elements. |
 | `test/chatgpt-debug.test.js` | Tests simultaneous failures, an issue that returns after recovery and cancellation with another report waiting. |
+| `test/download-proof-bom.test.js` | Checks that a page’s proof matches the bytes actually saved when the UTF-8 byte order mark is enabled. |
+| `test/profile-destinations.test.js` | Tests local upgrades, imports, profile changes and synchronized settings for the retired destinations. |
+| `test/removed-destinations.test.js` | Stops packaging if a future update brings back the two clients, sign-in permissions, upload code or interface controls. |
 | `test/domain-profile-menu.test.js` | Verifies that the selected profile shown in a context menu follows the active domain. |
 | `test/fetch-headers.test.js` | Checks parsing of response headers returned by the extension fetch transport. |
 | `test/fetch-referrer-retry.test.js` | Exercises the retry decision and referrer bookkeeping for failing resource requests. |
 | `test/filename-replacement.test.js` | Compares filename replacement rules, preview behavior and download fallbacks. |
+| `test/lazy-timeout.test.js` | Checks that frames can schedule and clear their own deferred loading timers without canceling timers in other frames. |
 | `test/sync-storage.test.js` | Tests quota-aware synchronization, chunk cleanup and round trips including Unicode. |
 | `test/upstream-singlefile-variables.patch` | Makes the upstream functional suite compare the complete application identity in manual and automatic archives with the installed extension’s manifest. |
 | `tools/amo-release-notes.mjs` | Reads the Gecko ID from the fork's manifest and updates a version's release notes on Mozilla Add-ons when explicitly run with credentials. |

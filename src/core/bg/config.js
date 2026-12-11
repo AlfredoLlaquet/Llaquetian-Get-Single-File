@@ -53,7 +53,6 @@ const AUTO_SAVE_SUPPORTED = IS_NOT_SAFARI;
 const AUTO_OPEN_EDITOR_SUPPORTED = IS_NOT_SAFARI;
 const INFOBAR_SUPPORTED = IS_NOT_SAFARI;
 const BOOKMARKS_API_SUPPORTED = IS_NOT_SAFARI;
-const IDENTITY_API_SUPPORTED = IS_NOT_SAFARI;
 const CLIPBOARD_API_SUPPORTED = IS_NOT_SAFARI;
 const NATIVE_API_API_SUPPORTED = IS_NOT_SAFARI;
 const WEB_BLOCKING_API_SUPPORTED = IS_NOT_SAFARI;
@@ -137,8 +136,6 @@ const DEFAULT_CONFIG = {
 	saveRawPage: false,
 	saveToClipboard: false,
 	addProof: false,
-	saveToGDrive: false,
-	saveToDropbox: false,
 	saveWithWebDAV: false,
 	webDAVURL: "",
 	webDAVUser: "",
@@ -155,7 +152,6 @@ const DEFAULT_CONFIG = {
 	githubBranch: "main",
 	saveWithCompanion: false,
 	sharePage: false,
-	forceWebAuthFlow: false,
 	resolveFragmentIdentifierURLs: false,
 	userScriptEnabled: false,
 	openEditor: false,
@@ -290,7 +286,6 @@ export {
 	AUTO_OPEN_EDITOR_SUPPORTED,
 	INFOBAR_SUPPORTED,
 	BOOKMARKS_API_SUPPORTED,
-	IDENTITY_API_SUPPORTED,
 	CLIPBOARD_API_SUPPORTED,
 	NATIVE_API_API_SUPPORTED,
 	WEB_BLOCKING_API_SUPPORTED,
@@ -311,23 +306,22 @@ export {
 	getProfiles,
 	onMessage,
 	updateRule,
-	addRule,
-	getAuthInfo,
-	getDropboxAuthInfo,
-	setAuthInfo,
-	setDropboxAuthInfo,
-	removeAuthInfo,
-	removeDropboxAuthInfo
+	addRule
 };
 
 async function upgrade() {
-	const { sync } = await browser.storage.local.get();
+	const localConfig = await browser.storage.local.get();
+	const { sync } = localConfig;
+	await removeObsoleteSignIns(browser.storage.local, localConfig);
 	if (sync) {
 		configStorage = syncStorage;
 	} else {
 		configStorage = browser.storage.local;
 	}
-	const config = await configStorage.get();
+	const config = sync ? await configStorage.get() : localConfig;
+	if (sync) {
+		await removeObsoleteSignIns(configStorage, config);
+	}
 	if (!config[PROFILE_NAME_PREFIX + DEFAULT_PROFILE_NAME]) {
 		if (config.profiles) {
 			const profileNames = Object.keys(config.profiles);
@@ -356,11 +350,26 @@ async function upgrade() {
 		await configStorage.set({ [EXTERNAL_CAPTURE_DENIED_EXTENSION_IDS_KEY]: [] });
 	}
 	const profileNames = await readProfileNames();
-	profileNames.map(async profileName => {
+	await Promise.all(profileNames.map(async profileName => {
 		const profile = await getProfile(profileName);
 		upgradeProfile(profile);
 		await setProfile(profileName, profile);
-	});
+	}));
+}
+
+async function removeObsoleteSignIns(storage, config) {
+	const keys = ["authInfo", "dropboxAuthInfo"].filter(key => Object.hasOwn(config, key));
+	if (keys.length) {
+		await storage.remove(keys);
+	}
+}
+
+function removeObsoleteDestinations(profile) {
+	// With no other destination selected, Firefox saves to the local download folder.
+	delete profile.saveToGDrive;
+	delete profile.saveToDropbox;
+	delete profile.forceWebAuthFlow;
+	return profile;
 }
 
 function upgradeProfile(profile) {
@@ -390,7 +399,7 @@ function upgradeProfile(profile) {
 		&& isSameArray(profile.filenameReplacementCharacters, DEFAULT_FILENAME_REPLACEMENT_CHARACTERS)) {
 		profile.filenameReplacedCharacters = DEFAULT_FILENAME_REPLACED_CHARACTERS;
 	}
-	return profile;
+	return removeObsoleteDestinations(profile);
 }
 
 function updateFilenameTemplate(template) {
@@ -552,7 +561,7 @@ async function onMessage(message) {
 		await configStorage.remove([...profileKeyNames, "rules", "maxParallelWorkers", "processInForeground", MENU_LAYOUT_KEY]);
 		await configStorage.set({ rules, maxParallelWorkers, processInForeground, [AUTO_SAVE_TABS_KEY]: sanitizeAutoSaveTabs(config.autoSaveTabs) });
 		await setMenuLayout(config.menuLayout);
-		Object.keys(profiles).forEach(profileName => setProfile(profileName, profiles[profileName]));
+		await Promise.all(Object.keys(profiles).map(profileName => setProfile(profileName, profiles[profileName])));
 	}
 	if (message.method.endsWith(".getMenuLayout")) {
 		return { menuLayout: await getMenuLayout() };
@@ -606,7 +615,6 @@ async function onMessage(message) {
 			AUTO_OPEN_EDITOR_SUPPORTED,
 			INFOBAR_SUPPORTED,
 			BOOKMARKS_API_SUPPORTED,
-			IDENTITY_API_SUPPORTED,
 			CLIPBOARD_API_SUPPORTED,
 			NATIVE_API_API_SUPPORTED,
 			WEB_BLOCKING_API_SUPPORTED,
@@ -818,7 +826,7 @@ async function getProfile(profileName) {
 
 async function setProfile(profileName, profileData) {
 	const profileKey = PROFILE_NAME_PREFIX + profileName;
-	await configStorage.set({ [profileKey]: profileData });
+	await configStorage.set({ [profileKey]: removeObsoleteDestinations(profileData) });
 }
 
 async function addRule(url, profile, autoSaveProfile) {
@@ -866,42 +874,6 @@ async function updateRule(url, newURL, profile, autoSaveProfile) {
 	urlConfig.profile = profile;
 	urlConfig.autoSaveProfile = autoSaveProfile;
 	await configStorage.set({ rules });
-}
-
-async function getAuthInfo() {
-	await pendingUpgradePromise;
-	return (await configStorage.get()).authInfo;
-}
-
-async function getDropboxAuthInfo() {
-	await pendingUpgradePromise;
-	return (await configStorage.get()).dropboxAuthInfo;
-}
-
-async function setAuthInfo(authInfo) {
-	await configStorage.set({ authInfo });
-}
-
-async function setDropboxAuthInfo(authInfo) {
-	await configStorage.set({ dropboxAuthInfo: authInfo });
-}
-
-async function removeAuthInfo() {
-	const authInfo = await getAuthInfo();
-	if (authInfo && authInfo.revokableAccessToken) {
-		await setAuthInfo({ revokableAccessToken: authInfo.revokableAccessToken });
-	} else {
-		await configStorage.remove(["authInfo"]);
-	}
-}
-
-async function removeDropboxAuthInfo() {
-	const authInfo = await getDropboxAuthInfo();
-	if (authInfo && authInfo.revokableAccessToken) {
-		await setDropboxAuthInfo({ revokableAccessToken: authInfo.revokableAccessToken });
-	} else {
-		await configStorage.remove(["dropboxAuthInfo"]);
-	}
 }
 
 async function resetProfiles() {

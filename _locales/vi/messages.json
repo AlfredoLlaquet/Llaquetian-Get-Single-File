@@ -207,10 +207,6 @@
 		"message": "Tiến trình lưu: ",
 		"description": "Button title during save: 'Save progress: xx%'"
 	},
-	"buttonUploadProgressTooltip": {
-		"message": "Tiến trình tải lên: ",
-		"description": "Button title during save: 'Upload progress: xx%'"
-	},
 	"buttonOKBadge": {
 		"message": "OK",
 		"description": "Badge label: 'OK'"
@@ -948,14 +944,6 @@
 	"optionWoleetKey": {
 		"message": "mã truy cập",
 		"description": "Options page label: 'access token'"
-	},
-	"optionSaveToGDrive": {
-		"message": "tải lên Google Drive",
-		"description": "Options page label: 'upload to Google Drive'"
-	},
-	"optionSaveToDropbox": {
-		"message": "tải lên Dropbox",
-		"description": "Options page label: 'upload to Dropbox'"
 	},
 	"optionSaveToGitHub": {
 		"message": "tải lên GitHub",

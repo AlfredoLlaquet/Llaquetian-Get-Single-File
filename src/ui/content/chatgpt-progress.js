@@ -171,7 +171,14 @@ export function showConversationDebugStop({ number, message, signal, report, sam
 	manual.setAttribute("aria-label", getMessage("chatDebugCopy"));
 	let observationCount = 0, timer;
 	return new Promise(resolve => {
-		const copyButton = makeButton("chatDebugCopy", copy);
+		const copyButton = makeButton("chatDebugCopy", () => {
+			// A picture can finish loading between the last check and this click.
+			if (sample) {
+				observationCount = sample();
+				changes.textContent = "";
+			}
+			copy();
+		});
 		const next = makeButton("chatDebugContinue", finish);
 		panel.append(title, reason, status, changes, manual, copyButton, next, makeButton("optionsCancelButton", onCancel));
 		signal.addEventListener("abort", finish, { once: true });

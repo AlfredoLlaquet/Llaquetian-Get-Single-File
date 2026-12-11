@@ -27,6 +27,7 @@ import * as yabson from "./../../lib/yabson/yabson.js";
 import * as ui from "./../../ui/content/content-ui.js";
 import { getSharePageBar, setLabels } from "./../../ui/common/common-content-ui.js";
 
+const singlefile = globalThis.singlefile;
 const MAX_CONTENT_SIZE = 16 * (1024 * 1024);
 
 let EMBEDDED_IMAGE_BUTTON_MESSAGE, SHARE_PAGE_BUTTON_MESSAGE, SHARE_SELECTION_BUTTON_MESSAGE, ERROR_TITLE_MESSAGE, FILENAME_PROMPT_MESSAGE = "Save as";
@@ -58,6 +59,9 @@ export {
 async function downloadPage(pageData, options, onTransferFailure) {
 	if (options.includeBOM && typeof pageData.content == "string") {
 		pageData.content = "\ufeff" + pageData.content;
+		if (pageData.hash) {
+			pageData.hash = await singlefile.helper.digest("SHA-256", pageData.content);
+		}
 	}
 	const embeddedImage = options.embeddedImage;
 	const message = {
@@ -72,8 +76,6 @@ async function downloadPage(pageData, options, onTransferFailure) {
 		filename: pageData.filename,
 		mimeType: pageData.mimeType,
 		saveToClipboard: options.saveToClipboard,
-		saveToGDrive: options.saveToGDrive,
-		saveToDropbox: options.saveToDropbox,
 		saveWithWebDAV: options.saveWithWebDAV,
 		webDAVURL: options.webDAVURL,
 		webDAVUser: options.webDAVUser,
@@ -87,7 +89,6 @@ async function downloadPage(pageData, options, onTransferFailure) {
 		githubRepository: options.githubRepository,
 		githubBranch: options.githubBranch,
 		saveWithCompanion: options.saveWithCompanion,
-		forceWebAuthFlow: options.forceWebAuthFlow,
 		filenameReplacementCharacter: options.filenameReplacementCharacter,
 		filenameReplacedCharacters: options.filenameReplacedCharacters,
 		filenameReplacementCharacters: options.filenameReplacementCharacters,
@@ -116,6 +117,9 @@ async function downloadPage(pageData, options, onTransferFailure) {
 		insertCanonicalLink: options.insertCanonicalLink,
 		insertMetaNoIndex: options.insertMetaNoIndex,
 		insertMetaCSP: options.insertMetaCSP,
+		blockImages: options.blockImages,
+		linkBlockedImages: options.linkBlockedImages,
+		includeBOM: options.includeBOM,
 		password: options.password,
 		compressContent: options.compressContent,
 		foregroundSave: options.foregroundSave,
@@ -143,7 +147,7 @@ async function downloadPage(pageData, options, onTransferFailure) {
 		browser.runtime.sendMessage({ method: "ping" }).then(() => { });
 	}, 15000);
 	if (options.compressContent) {
-		if ((!options.backgroundSave || options.saveToGDrive || options.saveToGitHub || options.saveWithCompanion || options.saveWithWebDAV || options.saveWithMCP || options.saveToDropbox || options.saveToRestFormApi || options.saveToS3) && options.confirmFilename && !options.openEditor) {
+		if ((!options.backgroundSave || options.saveToGitHub || options.saveWithCompanion || options.saveWithWebDAV || options.saveWithMCP || options.saveToRestFormApi || options.saveToS3) && options.confirmFilename && !options.openEditor) {
 			pageData.filename = ui.prompt(FILENAME_PROMPT_MESSAGE, pageData.filename);
 		}
 		if (pageData.filename) {
@@ -184,9 +188,9 @@ async function downloadPage(pageData, options, onTransferFailure) {
 			browser.runtime.sendMessage({ method: "ui.processCancelled" });
 		}
 	} else {
-		if ((options.backgroundSave && !options.sharePage) || options.openEditor || options.saveToGDrive || options.saveToGitHub || options.saveWithCompanion || options.saveWithWebDAV || options.saveWithMCP || options.saveToDropbox || options.saveToRestFormApi || options.saveToS3) {
+		if ((options.backgroundSave && !options.sharePage) || options.openEditor || options.saveToGitHub || options.saveWithCompanion || options.saveWithWebDAV || options.saveWithMCP || options.saveToRestFormApi || options.saveToS3) {
 			let filename = pageData.filename;
-			if ((options.saveToGDrive || options.saveToGitHub || options.saveWithCompanion || options.saveWithWebDAV || options.saveWithMCP || options.saveToDropbox || options.saveToRestFormApi || options.saveToS3) && options.confirmFilename && !options.openEditor) {
+			if ((options.saveToGitHub || options.saveWithCompanion || options.saveWithWebDAV || options.saveWithMCP || options.saveToRestFormApi || options.saveToS3) && options.confirmFilename && !options.openEditor) {
 				filename = ui.prompt(FILENAME_PROMPT_MESSAGE, pageData.filename);
 			}
 			if (filename) {

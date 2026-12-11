@@ -214,44 +214,6 @@ if (typeof globalThis == "undefined") {
 			extension: {
 				isAllowedFileSchemeAccess: () => new Promise(resolve => nativeAPI.extension.isAllowedFileSchemeAccess(resolve))
 			},
-			identity: {
-				getRedirectURL() {
-					return nativeAPI.identity.getRedirectURL();
-				},
-				get getAuthToken() {
-					return nativeAPI.identity && nativeAPI.identity.getAuthToken && (details => new Promise((resolve, reject) =>
-						nativeAPI.identity.getAuthToken(details, token => {
-							if (nativeAPI.runtime.lastError) {
-								reject(nativeAPI.runtime.lastError);
-							} else {
-								resolve(token);
-							}
-						})
-					));
-				},
-				get launchWebAuthFlow() {
-					return nativeAPI.identity && nativeAPI.identity.launchWebAuthFlow && (options => new Promise((resolve, reject) => {
-						nativeAPI.identity.launchWebAuthFlow(options, responseUrl => {
-							if (nativeAPI.runtime.lastError) {
-								reject(nativeAPI.runtime.lastError);
-							} else {
-								resolve(responseUrl);
-							}
-						});
-					}));
-				},
-				get removeCachedAuthToken() {
-					return nativeAPI.identity && nativeAPI.identity.removeCachedAuthToken && (details => new Promise((resolve, reject) =>
-						nativeAPI.identity.removeCachedAuthToken(details, () => {
-							if (nativeAPI.runtime.lastError) {
-								reject(nativeAPI.runtime.lastError);
-							} else {
-								resolve();
-							}
-						})
-					));
-				}
-			},
 			menus: nativeAPI.contextMenus && {
 				onClicked: {
 					addListener: listener => nativeAPI.contextMenus.onClicked.addListener(listener)

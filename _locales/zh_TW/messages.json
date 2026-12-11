@@ -207,10 +207,6 @@
 		"message": "儲存進度：",
 		"description": "Button title during save: 'Save progress: xx%'"
 	},
-	"buttonUploadProgressTooltip": {
-		"message": "上傳進度：",
-		"description": "Button title during save: 'Upload progress: xx%'"
-	},
 	"buttonOKBadge": {
 		"message": "OK",
 		"description": "Badge label: 'OK'"
@@ -948,14 +944,6 @@
 	"optionWoleetKey": {
 		"message": "存取權杖",
 		"description": "Options page label: 'access token'"
-	},
-	"optionSaveToGDrive": {
-		"message": "上傳到 Google 雲端硬碟",
-		"description": "Options page label: 'upload to Google Drive'"
-	},
-	"optionSaveToDropbox": {
-		"message": "上傳到 Dropbox",
-		"description": "Options page label: 'upload to Dropbox'"
 	},
 	"optionSaveToGitHub": {
 		"message": "上傳到 GitHub",

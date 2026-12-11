@@ -38,7 +38,6 @@ export {
 	onEdit,
 	onEnd,
 	onCancelled,
-	onUploadProgress,
 	onTabCreated,
 	onTabActivated,
 	onInit,
@@ -101,10 +100,6 @@ function onEnd(tabId, autoSave) {
 
 function onCancelled(tabId) {
 	button.onCancelled(tabId);
-}
-
-function onUploadProgress(tabId, index, maxIndex) {
-	button.onUploadProgress(tabId, index, maxIndex);
 }
 
 function onTabCreated(tab) {

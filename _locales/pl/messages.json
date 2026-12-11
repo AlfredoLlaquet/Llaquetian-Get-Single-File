@@ -207,10 +207,6 @@
 		"message": "Postęp zapisywania: ",
 		"description": "Button title during save: 'Save progress: xx%'"
 	},
-	"buttonUploadProgressTooltip": {
-		"message": "Postęp przesyłania: ",
-		"description": "Button title during save: 'Upload progress: xx%'"
-	},
 	"buttonOKBadge": {
 		"message": "OK",
 		"description": "Badge label: 'OK'"
@@ -948,14 +944,6 @@
 	"optionWoleetKey": {
 		"message": "token dostępu",
 		"description": "Options page label: 'access token'"
-	},
-	"optionSaveToGDrive": {
-		"message": "przesyłaj na Dysk Google",
-		"description": "Options page label: 'upload to Google Drive'"
-	},
-	"optionSaveToDropbox": {
-		"message": "przesyłaj na Dropbox",
-		"description": "Options page label: 'upload to Dropbox'"
 	},
 	"optionSaveToGitHub": {
 		"message": "przesyłaj do GitHuba",

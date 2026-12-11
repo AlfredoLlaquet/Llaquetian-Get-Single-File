@@ -143,10 +143,21 @@ def main():
                 image.dataset.afterDebugStop = "yes";
             """)
             WebDriverWait(driver, 8).until(lambda d: "graphic changed while paused" in panel(d).find_element(By.CSS_SELECTOR, "aside").text)
+            WebDriverWait(driver, 8).until(lambda d: d.execute_script("return document.querySelector('section img').naturalWidth === 8"))
             assert clipboard(driver) == first_report
             button(driver, "Copy report").click()
             updated = WebDriverWait(driver, 8).until(lambda d: (value if "Changes observed while paused" in (value := clipboard(d)) else None))
             assert updated.startswith(first_report) and '"imageWidth": 8' in updated[len(first_report):]
+            # Change the width and click before the next periodic check can run.
+            driver.execute_script("""
+                document.querySelector("section img").width = 42;
+                arguments[0].click();
+            """, button(driver, "Copy report"))
+            latest = WebDriverWait(driver, 8).until(lambda d: (value if (value := clipboard(d)) != updated else None))
+            assert latest.startswith(first_report)
+            changes = json.loads(latest.split("Changes observed while paused\n", 1)[1])
+            pictures = changes[-1]["artwork"]["picturesAndGraphics"]
+            assert any(item.get("imageWidth") == 8 and item["width"] == 42 for item in pictures)
             button(driver, "Continue").click()
             stop(driver, 2)
             state = report_state(clipboard(driver))

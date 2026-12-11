@@ -377,7 +377,17 @@ async function capturePage(message) {
 }
 
 async function processPage(options) {
-	clearConversationSummary();
+	try {
+		clearConversationSummary();
+		return await getPage(options);
+	} finally {
+		if (options.selected || options.optionallySelected) {
+			ui.unmarkSelection();
+		}
+	}
+}
+
+async function getPage(options) {
 	const frames = singlefile.processors.frameTree;
 	const captureConversation = !options.selected && !options.frameId && !options.selectedElementsSelector && !options.saveRawPage &&
 		browser.runtime.getURL("").startsWith(MOZ_EXTENSION_PROTOCOL) && isChatGPTConversation(location.href, document);
@@ -491,9 +501,6 @@ async function processPage(options) {
 			options.infobarContent = await ui.promptInfobarContent(options.infobarContent) || "";
 		}
 		page = await processor.getPageData();
-		if (options.selected || options.optionallySelected) {
-			ui.unmarkSelection();
-		}
 		ui.onEndPage();
 		if (options.displayStats) {
 			console.log("SingleFile stats"); // eslint-disable-line no-console
@@ -619,6 +626,7 @@ async function prepareLivePage(options, frames) {
 		options.posters = selectedFrame.posters;
 		options.videos = selectedFrame.videos;
 		options.usedFonts = selectedFrame.usedFonts;
+		options.usedFontsCharacters = selectedFrame.usedFontsCharacters;
 		options.shadowRoots = selectedFrame.shadowRoots;
 		options.adoptedStyleSheets = selectedFrame.adoptedStyleSheets;
 		options.worklets = selectedFrame.worklets;

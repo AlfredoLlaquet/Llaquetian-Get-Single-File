@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [development, main]
   pull_request:
   workflow_dispatch:
 
@@ -97,7 +97,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: gildas-lormeau/single-file-tests
-          ref: 4f5b164953ef834e343ea573cca0b9ea13db0389
+          ref: 20f4930db62ddd65830d73c57ecb5157b685b828
           path: single-file-tests
       -
         name: Check archive metadata against the installed fork's manifest

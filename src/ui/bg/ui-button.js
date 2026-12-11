@@ -39,7 +39,6 @@ const BUTTON_ERROR_BADGE_MESSAGE = browser.i18n.getMessage("buttonErrorBadge");
 const BUTTON_BLOCKED_BADGE_MESSAGE = browser.i18n.getMessage("buttonBlockedBadge");
 const BUTTON_OK_BADGE_MESSAGE = browser.i18n.getMessage("buttonOKBadge");
 const BUTTON_SAVE_PROGRESS_TOOLTIP_MESSAGE = browser.i18n.getMessage("buttonSaveProgressTooltip");
-const BUTTON_UPLOAD_PROGRESS_TOOLTIP_MESSAGE = browser.i18n.getMessage("buttonUploadProgressTooltip");
 const BUTTON_AUTOSAVE_ACTIVE_BADGE_MESSAGE = browser.i18n.getMessage("buttonAutoSaveActiveBadge");
 const BUTTON_AUTOSAVE_ACTIVE_TOOLTIP_MESSAGE = browser.i18n.getMessage("buttonAutoSaveActiveTooltip");
 const DEFAULT_COLOR = [2, 147, 20, 192];
@@ -132,7 +131,6 @@ browser.browserAction.onClicked.addListener(async tab => {
 export {
 	onMessage,
 	onStart,
-	onUploadProgress,
 	onForbiddenDomain,
 	onError,
 	onEdit,
@@ -206,10 +204,6 @@ function onCancelled(tab) {
 
 function onSaveProgress(tabId, index, maxIndex) {
 	onProgress(tabId, index, maxIndex, BUTTON_SAVE_PROGRESS_TOOLTIP_MESSAGE);
-}
-
-function onUploadProgress(tabId, index, maxIndex) {
-	onProgress(tabId, index, maxIndex, BUTTON_UPLOAD_PROGRESS_TOOLTIP_MESSAGE);
 }
 
 function onProgress(tabId, index, maxIndex, tooltipMessage) {

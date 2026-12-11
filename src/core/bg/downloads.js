@@ -23,17 +23,14 @@
 
 /* global browser, singlefile, URL, fetch, document, Blob */
 
-import * as config from "./config.js";
 import * as bookmarks from "./bookmarks.js";
 import * as companion from "./companion.js";
 import * as business from "./business.js";
 import * as archiveStore from "./archive-store.js";
 import * as editor from "./editor.js";
-import { launchWebAuthFlow, extractAuthCode, sendMessage } from "./tabs-util.js";
+import { sendMessage } from "./tabs-util.js";
 import * as ui from "./../../ui/bg/index.js";
 import * as woleet from "./../../lib/woleet/woleet.js";
-import { GDrive } from "./../../lib/gdrive/gdrive.js";
-import { Dropbox } from "./../../lib/dropbox/dropbox.js";
 import { WebDAV } from "./../../lib/webdav/webdav.js";
 import { GitHub } from "./../../lib/github/github.js";
 import { S3 } from "./../../lib/s3/s3.js";
@@ -45,7 +42,6 @@ import { RestFormApi } from "../../lib/../lib/rest-form-api/index.js";
 const partialContents = new Map();
 const tabData = new Map();
 const viewerBlobURLs = new Map();
-const SCOPES = ["https://www.googleapis.com/auth/drive.file"];
 const CONFLICT_ACTION_SKIP = "skip";
 const CONFLICT_ACTION_UNIQUIFY = "uniquify";
 const REGEXP_ESCAPE = /([{}()^$&.*?/+|[\\\\]|\]|-)/g;
@@ -56,19 +52,6 @@ const SELF_EXTRACTING_ARCHIVE_MIME_TYPE = "text/html";
 const ARCHIVE_MIME_TYPE = "application/zip";
 const ARCHIVE_FAILURE_COUNT_MESSAGE = " tab(s) could not be saved in the archive: ";
 const ARCHIVE_FAILURE_SEPARATOR = ", ";
-let GDRIVE_CLIENT_ID = "207618107333-h1220p1oasj3050kr5r416661adm091a.apps.googleusercontent.com";
-let GDRIVE_CLIENT_KEY = "VQJ8Gq8Vxx72QyxPyeLtWvUt";
-const DROPBOX_CLIENT_ID = "s50p6litdvuzrtb";
-const DROPBOX_CLIENT_KEY = "i1vzwllesr14fzd";
-
-const gDriveOauth2 = browser.runtime.getManifest().oauth2;
-if (gDriveOauth2) {
-	GDRIVE_CLIENT_ID = gDriveOauth2.client_id;
-	GDRIVE_CLIENT_KEY = gDriveOauth2.client_secret;
-}
-const gDrive = new GDrive(GDRIVE_CLIENT_ID, GDRIVE_CLIENT_KEY, SCOPES);
-const dropbox = new Dropbox(DROPBOX_CLIENT_ID, DROPBOX_CLIENT_KEY);
-
 browser.tabs.onRemoved.addListener(tabId => {
 	const blobURL = viewerBlobURLs.get(tabId);
 	if (blobURL) {
@@ -83,9 +66,7 @@ export {
 	onMessage,
 	downloadPage,
 	testSkipSave,
-	saveToGDrive,
 	saveToGitHub,
-	saveToDropbox,
 	saveWithWebDAV,
 	saveToRestFormApi,
 	saveToS3,
@@ -97,18 +78,6 @@ export {
 async function onMessage(message, sender) {
 	if (message.method.endsWith(".download")) {
 		return downloadTabPage(message, sender.tab);
-	}
-	if (message.method.endsWith(".disableGDrive")) {
-		const authInfo = await config.getAuthInfo();
-		config.removeAuthInfo();
-		await gDrive.revokeAuthToken(authInfo && (authInfo.accessToken || authInfo.revokableAccessToken));
-		return {};
-	}
-	if (message.method.endsWith(".disableDropbox")) {
-		const authInfo = await config.getDropboxAuthInfo();
-		config.removeDropboxAuthInfo();
-		await dropbox.revokeAuthToken(authInfo && (authInfo.accessToken || authInfo.revokableAccessToken));
-		return {};
 	}
 	if (message.method.endsWith(".end")) {
 		if (message.hash) {
@@ -221,20 +190,6 @@ async function downloadContent(blob, tab, incognito, message) {
 			response = await saveWithWebDAV(message.taskId, encodeSharpCharacter(message.filename), blob, message.webDAVURL, message.webDAVUser, message.webDAVPassword, { filenameConflictAction: message.filenameConflictAction, prompt });
 		} else if (message.saveWithMCP) {
 			response = await saveWithMCP(message.taskId, encodeSharpCharacter(message.filename), blob, message.mcpServerUrl, message.mcpAuthToken, { filenameConflictAction: message.filenameConflictAction, prompt });
-		} else if (message.saveToGDrive) {
-			await saveToGDrive(message.taskId, encodeSharpCharacter(message.filename), blob, {
-				forceWebAuthFlow: message.forceWebAuthFlow
-			}, {
-				onProgress: (offset, size) => ui.onUploadProgress(tabId, offset, size),
-				filenameConflictAction: message.filenameConflictAction,
-				prompt
-			});
-		} else if (message.saveToDropbox) {
-			await saveToDropbox(message.taskId, encodeSharpCharacter(message.filename), blob, {
-				onProgress: (offset, size) => ui.onUploadProgress(tabId, offset, size),
-				filenameConflictAction: message.filenameConflictAction,
-				prompt
-			});
 		} else if (message.saveToGitHub) {
 			response = await saveToGitHub(message.taskId, encodeSharpCharacter(message.filename), blob, message.githubToken, message.githubUser, message.githubRepository, message.githubBranch, {
 				filenameConflictAction: message.filenameConflictAction,
@@ -292,7 +247,7 @@ async function downloadContent(blob, tab, incognito, message) {
 					infobarPositionLeft: message.infobarPositionLeft,
 					infobarPositionRight: message.infobarPositionRight
 				});
-				if (!response) {
+				if (!response || response.cancelled) {
 					throw new Error("upload_cancelled");
 				}
 			}
@@ -363,6 +318,9 @@ async function downloadCompressedContent(message, tab) {
 				insertCanonicalLink: message.insertCanonicalLink,
 				insertMetaNoIndex: message.insertMetaNoIndex,
 				insertMetaCSP: message.insertMetaCSP,
+				blockImages: message.blockImages,
+				linkBlockedImages: message.linkBlockedImages,
+				includeBOM: message.includeBOM,
 				password: message.password,
 				embeddedImage: message.embeddedImage
 			});
@@ -423,6 +381,9 @@ async function saveArchive(pages, message, tab) {
 			insertCanonicalLink: message.insertCanonicalLink,
 			insertMetaNoIndex: message.insertMetaNoIndex,
 			insertMetaCSP: message.insertMetaCSP,
+			blockImages: message.blockImages,
+			linkBlockedImages: message.linkBlockedImages,
+			includeBOM: message.includeBOM,
 			insertSingleFileComment: true,
 			dedupPages: message.archiveDedupPages,
 			markUnarchivedLinks: message.archiveMarkUnarchivedLinks,
@@ -450,7 +411,7 @@ function onDownloadError(tabId, error) {
 
 async function saveCompressedContent(blob, mimeType, message, tab) {
 	const tabId = tab.id;
-	let skipped;
+	let skipped, downloadCancelled;
 	const prompt = filename => promptFilename(tabId, filename);
 	let response, hash;
 	if (message.addProof && !message.openEditor) {
@@ -483,20 +444,6 @@ async function saveCompressedContent(blob, mimeType, message, tab) {
 		response = await saveWithWebDAV(message.taskId, encodeSharpCharacter(message.filename), blob, message.webDAVURL, message.webDAVUser, message.webDAVPassword, { filenameConflictAction: message.filenameConflictAction, prompt });
 	} else if (message.saveWithMCP) {
 		response = await saveWithMCP(message.taskId, encodeSharpCharacter(message.filename), blob, message.mcpServerUrl, message.mcpAuthToken, { filenameConflictAction: message.filenameConflictAction, prompt });
-	} else if (message.saveToGDrive) {
-		await saveToGDrive(message.taskId, encodeSharpCharacter(message.filename), blob, {
-			forceWebAuthFlow: message.forceWebAuthFlow
-		}, {
-			onProgress: (offset, size) => ui.onUploadProgress(tabId, offset, size),
-			filenameConflictAction: message.filenameConflictAction,
-			prompt
-		});
-	} else if (message.saveToDropbox) {
-		await saveToDropbox(message.taskId, encodeSharpCharacter(message.filename), blob, {
-			onProgress: (offset, size) => ui.onUploadProgress(tabId, offset, size),
-			filenameConflictAction: message.filenameConflictAction,
-			prompt
-		});
 	} else if (message.saveToGitHub) {
 		response = await saveToGitHub(message.taskId, encodeSharpCharacter(message.filename), blob, message.githubToken, message.githubUser, message.githubRepository, message.githubBranch, {
 			filenameConflictAction: message.filenameConflictAction,
@@ -544,13 +491,14 @@ async function saveCompressedContent(blob, mimeType, message, tab) {
 				infobarPositionLeft: message.infobarPositionLeft,
 				infobarPositionRight: message.infobarPositionRight
 			});
+			downloadCancelled = Boolean(response && response.cancelled);
 		}
 	}
 	if (message.bookmarkId && message.replaceBookmarkURL && response && HTTP_URL_REGEXP.test(response.url)) {
 		await bookmarks.update(message.bookmarkId, { url: response.url });
 	}
 	ui.onEnd(tabId);
-	if (message.openSavedPage && !message.openEditor && !skipped) {
+	if (message.openSavedPage && !message.openEditor && !skipped && !downloadCancelled) {
 		const uploadedPageURL = getUploadedPageURL(message, response);
 		if (uploadedPageURL) {
 			await openTab(tab, uploadedPageURL);
@@ -558,7 +506,7 @@ async function saveCompressedContent(blob, mimeType, message, tab) {
 			await openViewerTab(tab, URL.createObjectURL(blob), { compressed: true });
 		}
 	}
-	if (hash && !skipped) {
+	if (hash && !skipped && !downloadCancelled) {
 		await woleet.anchor(hash, message.woleetKey);
 	}
 }
@@ -588,44 +536,6 @@ function encodeSharpCharacter(path) {
 
 function getRegExp(string) {
 	return string.replace(REGEXP_ESCAPE, "\\$1");
-}
-
-async function getAuthInfo(authOptions, force) {
-	let authInfo = await config.getAuthInfo();
-	const options = {
-		interactive: true,
-		forceWebAuthFlow: authOptions.forceWebAuthFlow,
-		launchWebAuthFlow: (options, authFlow) => launchWebAuthFlow(options, authFlow),
-		extractAuthCode: (authURL, authFlow) => extractAuthCode(authURL, authFlow)
-	};
-	gDrive.setAuthInfo(authInfo, options);
-	if (!authInfo || !authInfo.accessToken || force) {
-		authInfo = await gDrive.auth(options);
-		if (authInfo) {
-			await config.setAuthInfo(authInfo);
-		} else {
-			await config.removeAuthInfo();
-		}
-	}
-	return authInfo;
-}
-
-async function getDropboxAuthInfo(force) {
-	let authInfo = await config.getDropboxAuthInfo();
-	const options = {
-		launchWebAuthFlow: (options, authFlow) => launchWebAuthFlow(options, authFlow),
-		extractAuthCode: (authURL, authFlow) => extractAuthCode(authURL, authFlow)
-	};
-	dropbox.setAuthInfo(authInfo);
-	if (!authInfo || !authInfo.accessToken || force) {
-		authInfo = await dropbox.auth(options);
-		if (authInfo) {
-			await config.setDropboxAuthInfo(authInfo);
-		} else {
-			await config.removeDropboxAuthInfo();
-		}
-	}
-	return authInfo;
 }
 
 async function saveToGitHub(taskId, filename, content, githubToken, githubUser, githubRepository, githubBranch, { filenameConflictAction, prompt }) {
@@ -677,70 +587,6 @@ async function saveWithMCP(taskId, filename, content, serverUrl, authToken, { fi
 		}
 	} catch (error) {
 		throw new Error(error.message + " (MCP)", { cause: error });
-	}
-}
-
-async function saveToGDrive(taskId, filename, blob, authOptions, uploadOptions) {
-	try {
-		await getAuthInfo(authOptions);
-		const taskInfo = business.getTaskInfo(taskId);
-		if (!taskInfo || !taskInfo.cancelled) {
-			return await gDrive.upload(filename, blob, uploadOptions, callback => business.setCancelCallback(taskId, callback));
-		}
-	}
-	catch (error) {
-		if (error.message == "invalid_token") {
-			let authInfo;
-			try {
-				authInfo = await gDrive.refreshAuthToken();
-			} catch (error) {
-				if (error.message == "unknown_token") {
-					authInfo = await getAuthInfo(authOptions, true);
-				} else {
-					throw new Error(error.message + " (Google Drive)", { cause: error });
-				}
-			}
-			if (authInfo) {
-				await config.setAuthInfo(authInfo);
-			} else {
-				await config.removeAuthInfo();
-			}
-			return await saveToGDrive(taskId, filename, blob, authOptions, uploadOptions);
-		} else {
-			throw new Error(error.message + " (Google Drive)", { cause: error });
-		}
-	}
-}
-
-async function saveToDropbox(taskId, filename, blob, uploadOptions) {
-	try {
-		await getDropboxAuthInfo();
-		const taskInfo = business.getTaskInfo(taskId);
-		if (!taskInfo || !taskInfo.cancelled) {
-			return await dropbox.upload(filename, blob, uploadOptions, callback => business.setCancelCallback(taskId, callback));
-		}
-	}
-	catch (error) {
-		if (error.message == "invalid_token") {
-			let authInfo;
-			try {
-				authInfo = await dropbox.refreshAuthToken();
-			} catch (error) {
-				if (error.message == "unknown_token") {
-					authInfo = await getDropboxAuthInfo(true);
-				} else {
-					throw new Error(error.message + " (Dropbox)", { cause: error });
-				}
-			}
-			if (authInfo) {
-				await config.setDropboxAuthInfo(authInfo);
-			} else {
-				await config.removeDropboxAuthInfo();
-			}
-			return await saveToDropbox(taskId, filename, blob, uploadOptions);
-		} else {
-			throw new Error(error.message + " (Dropbox)", { cause: error });
-		}
 	}
 }
 
@@ -798,6 +644,7 @@ async function downloadPage(pageData, options) {
 	}
 	if (downloadData.cancelled) {
 		business.cancelTask(pageData.taskId);
+		return { cancelled: true };
 	}
 }
 

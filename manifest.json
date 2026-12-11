@@ -9,7 +9,7 @@
 		"64": "src/ui/resources/icon_64.png",
 		"128": "src/ui/resources/icon_128.png"
 	},
-	"version": "1.44.1.8",
+	"version": "1.47.0.1",
 	"description": "__MSG_extensionDescription__",
 	"content_scripts": [
 		{
@@ -141,7 +141,6 @@
 		"src/lib/readability/Readability-readerable.js"
 	],
 	"permissions": [
-		"identity",
 		"menus",
 		"downloads",
 		"storage",

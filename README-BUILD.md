@@ -14,7 +14,7 @@ Use Node.js 26 with npm, Bash, and the `zip` command. Run this command from the 
 ./build-extension.sh --keyless
 ```
 
-The script installs the dependencies pinned in `package-lock.json`, rebuilds `lib/` with Rollup, and creates two archives.
+The script installs the dependencies pinned in `package-lock.json`, rebuilds `lib/` with Rollup, checks that the Google Drive and Dropbox integrations are absent, and creates two archives. After every upstream merge, keep both clients and their application credentials out of the fork. The package build stops if `test/removed-destinations.test.js` finds their code, controls or browser permissions. Resolve any reintroduced code before packaging. Use `npm test` to check upgrades and imports of profiles from older versions.
 
 | File | Contents |
 | --- | --- |
@@ -27,7 +27,7 @@ The `--keyless` build keeps SingleFile’s public Woleet placeholder in both arc
 
 ## Refresh the public downloads
 
-Include the four-part Firefox version in both public ZIP filenames and in their README links. Keep the existing unversioned addresses working for readers who bookmarked them. After a keyless build, test the Firefox ZIP and copy the exact files from that build into `downloads/`.
+Work on `development`. Include the four-part Firefox version in both public ZIP filenames and in their README links. Keep the existing unversioned addresses working for readers who bookmarked them. After a keyless build, test the Firefox ZIP and copy the exact files from that build into `downloads/`.
 
 ```sh
 version=$(node -p 'require("./manifest.json").version')
@@ -37,4 +37,4 @@ cp singlefile-extension-firefox.zip downloads/Llaquetian-Get-Single-File-Firefox
 cp singlefile-extension-source.zip downloads/Llaquetian-Get-Single-File-Source.zip
 ```
 
-Commit the pair with the source, runtime and documentation they contain. After pushing, follow **Download for Firefox** in the published README and load the downloaded ZIP in Firefox.
+Commit the packages with the source, runtime and documentation they contain. Verify the versioned files on `development`, including the installer in Firefox. Keep the README download addresses on `main` so they continue to serve the tested version after promotion. When promotion is authorized, fast-forward `main` to the verified commit on `development`. Follow **Download for Firefox** in the published README and compare the download with the installer you tested.

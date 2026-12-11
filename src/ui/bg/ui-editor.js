@@ -608,11 +608,15 @@ async function saveArchive(message) {
 		downloadOptions.backgroundSave = false;
 		downloadOptions.foregroundSave = true;
 	}
-	await download.downloadPage({
+	const pageData = {
 		content: data,
 		filename: tabData.filename || "archive.zip.html",
 		mimeType: selfExtractingArchive ? "text/html" : "application/zip"
-	}, downloadOptions);
+	};
+	if (options.addProof) {
+		pageData.hash = await singlefile.helper.digest("SHA-256", data);
+	}
+	await download.downloadPage(pageData, downloadOptions);
 	editorElement.contentWindow.postMessage(JSON.stringify({ method: "archiveSaved" }), "*");
 	tabData.docSaved = true;
 
@@ -829,7 +833,7 @@ function enableCutOuterPage() {
 
 function savePage() {
 	const options = tabData.options;
-	const saveWithDestination = Boolean(options.saveToClipboard || options.saveToGDrive || options.saveToGitHub || options.saveWithCompanion || options.saveWithWebDAV || options.saveWithMCP || options.saveToDropbox || options.saveToRestFormApi || options.saveToS3);
+	const saveWithDestination = Boolean(options.saveToClipboard || options.saveToGitHub || options.saveWithCompanion || options.saveWithWebDAV || options.saveWithMCP || options.saveToRestFormApi || options.saveToS3);
 	editorElement.contentWindow.postMessage(JSON.stringify({
 		method: "getContent",
 		compressHTML: tabData.options.compressHTML,

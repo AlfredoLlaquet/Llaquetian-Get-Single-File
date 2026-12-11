@@ -2,11 +2,13 @@
 
 ## Contributors
 
+- Arabic translation done by moamen-ui (https://github.com/moamen-ui)
 - Azerbaijani translation done by Haciagha_Sadikhov (https://github.com/Hajiagha-Sadikhov)
 - Chinese translation done by yfdyh000 (https://github.com/yfdyh000), Liu8Can
   (https://github.com/Liu8Can), KrasnayaPloshchad 
   (https://github.com/KrasnayaPloshchad), frostblazergit
-  (https://github.com/frostblazergit), dnknn (https://github.com/dnknn),
+  (https://github.com/frostblazergit), NightSharp
+  (https://github.com/NightSharp), dnknn (https://github.com/dnknn),
   lqzhgood (https://github.com/lqzhgood)
 - Traditional Chinese translation done by frostblazergit
   (https://github.com/frostblazergit), lqzhgood (https://github.com/lqzhgood),
